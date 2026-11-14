@@ -29,6 +29,27 @@ if (!$temAcessoFiscal) {
     verificarPermissao(['Gerente', 'Admin', 'Contador']);
 }
 
+// Alternância rápida de unidade/filial diretamente pelo Cockpit Fiscal (Status de Conformidade da Rede)
+$unidadeSolicitada = (int)($_REQUEST['unidade_id'] ?? 0);
+if ($unidadeSolicitada > 0) {
+    $unidadesSessao = $_SESSION['unidades_permitidas'] ?? [];
+    $unidadesBanco  = ($usuarioId > 0 && function_exists('carregarUnidadesUsuario'))
+        ? carregarUnidadesUsuario($pdo, $usuarioId)
+        : [];
+    $temPermissaoUnidade = isset($unidadesBanco[$unidadeSolicitada])
+        || isset($unidadesSessao[$unidadeSolicitada])
+        || in_array($unidadeSolicitada, $unidadesSessao, true)
+        || $usuarioCargo === 'Admin';
+    if ($temPermissaoUnidade) {
+        if (!empty($unidadesBanco) && function_exists('definirContextoUnidades')) {
+            definirContextoUnidades($pdo, $usuarioId, $unidadeSolicitada);
+        } else {
+            $_SESSION['instituicao_id'] = $unidadeSolicitada;
+        }
+        $id_loja = (int)$_SESSION['instituicao_id'];
+    }
+}
+
 if ($id_loja <= 0) {
     $id_loja = (int)$pdo->query("SELECT id FROM instituicoes ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 1;
 }
@@ -387,6 +408,43 @@ include __DIR__ . '/includes/_sidebar.php';
     .fiscal-toolbar-filters .select2-container {
         width: 220px !important;
     }
+    .fiscal-unit-card {
+        padding: 12px 15px;
+        border-radius: 12px;
+        border: 1.5px solid var(--border-color, #e2e8f0);
+        background: transparent;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        user-select: none;
+    }
+    .fiscal-unit-card:hover {
+        border-color: #0d9488;
+        background: rgba(13, 148, 136, 0.06);
+        transform: translateY(-2px);
+        box-shadow: 0 6px 16px rgba(13, 148, 136, 0.14);
+    }
+    .fiscal-unit-card.active {
+        border-color: #0d9488;
+        background: rgba(13, 148, 136, 0.11);
+        box-shadow: 0 4px 14px rgba(13, 148, 136, 0.16);
+    }
+    .fiscal-unit-switch-hint {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        color: #0d9488;
+        margin-left: 6px;
+        opacity: 0.85;
+    }
+    html.dark-theme .fiscal-unit-switch-hint {
+        color: #2dd4bf;
+    }
 </style>
 
 <div class="main-area">
@@ -521,16 +579,31 @@ include __DIR__ . '/includes/_sidebar.php';
             <!-- STATUS DE CONFORMIDADE POR FILIAL / UNIDADE (MULTI-TENANT / REDE) -->
             <?php if (count($conformidadeUnidades) > 1): ?>
                 <div class="widget-card" style="margin-bottom: 20px; padding: 14px 18px;">
-                    <div style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted, #475569); margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
-                        <i class="fas fa-network-wired" style="color: #0d9488;"></i> Status de Conformidade Fiscal por Filial / CNPJ da Rede:
+                    <div style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted, #475569); margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
+                        <span><i class="fas fa-network-wired" style="color: #0d9488;"></i> Status de Conformidade Fiscal por Filial / CNPJ da Rede:</span>
+                        <span style="font-size: 0.74rem; font-weight: 600; color: var(--text-muted, #64748b);"><i class="fas fa-hand-pointer" style="color: #0d9488;"></i> Clique em uma filial para alternar o Cockpit Fiscal</span>
                     </div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
-                        <?php foreach ($conformidadeUnidades as $cu): ?>
-                            <div style="padding: 10px 14px; border-radius: 10px; border: 1px solid <?php echo $cu['id'] === $id_loja ? '#0d9488' : 'var(--border-color, #e2e8f0)'; ?>; background: <?php echo $cu['id'] === $id_loja ? 'rgba(13, 148, 136, 0.08)' : 'transparent'; ?>; display: flex; justify-content: space-between; align-items: center;">
+                        <?php foreach ($conformidadeUnidades as $cu):
+                            $isUnidAtiva = ((int)$cu['id'] === (int)$id_loja);
+                        ?>
+                            <div class="fiscal-unit-card <?php echo $isUnidAtiva ? 'active' : ''; ?>"
+                                 role="button"
+                                 tabindex="0"
+                                 title="Alternar para <?php echo htmlspecialchars($cu['nome']); ?>"
+                                 onclick="alternarUnidadeFiscal(<?php echo (int)$cu['id']; ?>)"
+                                 onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();alternarUnidadeFiscal(<?php echo (int)$cu['id']; ?>);}">
                                 <div>
-                                    <strong style="font-size: 0.86rem;"><?php echo htmlspecialchars($cu['nome']); ?></strong>
-                                    <?php if ($cu['matriz']): ?><span class="f-badge nfce" style="font-size:0.65rem;margin-left:4px;">Matriz</span><?php endif; ?>
-                                    <div style="font-size: 0.74rem; color: var(--text-muted, #64748b);">CNPJ: <?php echo htmlspecialchars($cu['cnpj']); ?></div>
+                                    <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px;">
+                                        <strong style="font-size: 0.86rem;"><?php echo htmlspecialchars($cu['nome']); ?></strong>
+                                        <?php if ($cu['matriz']): ?><span class="f-badge nfce" style="font-size:0.65rem;">Matriz</span><?php endif; ?>
+                                        <?php if ($isUnidAtiva): ?>
+                                            <span class="f-badge autorizada" style="font-size:0.65rem;"><i class="fas fa-check-circle"></i> Selecionada</span>
+                                        <?php else: ?>
+                                            <span class="fiscal-unit-switch-hint"><i class="fas fa-exchange-alt"></i> Alternar</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div style="font-size: 0.74rem; color: var(--text-muted, #64748b); margin-top: 2px;">CNPJ: <?php echo htmlspecialchars($cu['cnpj']); ?></div>
                                 </div>
                                 <div style="text-align: right; font-size: 0.75rem;">
                                     <span class="f-badge <?php echo $cu['cert_status'] === 'valido' ? 'autorizada' : 'contingencia_offline'; ?>">
@@ -1319,6 +1392,17 @@ include __DIR__ . '/includes/_sidebar.php';
 </div>
 
 <script>
+// Alterna a filial/unidade ativa no Cockpit Fiscal preservando aba e competência
+function alternarUnidadeFiscal(unidadeId) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('unidade_id', String(unidadeId));
+    const activeBtn = document.querySelector('.fiscal-tab-btn.active');
+    if (activeBtn && activeBtn.getAttribute('data-tab')) {
+        url.searchParams.set('tab', activeBtn.getAttribute('data-tab'));
+    }
+    window.location.href = url.toString();
+}
+
 // Alternância de abas do Cockpit Fiscal
 document.querySelectorAll('.fiscal-tab-btn').forEach(btn => {
     btn.addEventListener('click', function() {

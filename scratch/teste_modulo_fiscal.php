@@ -372,8 +372,36 @@ PHP
         'Renderizacao de sys/fiscal.php com sessao multi-unidade inicia em <!DOCTYPE html> (Standards Mode) sem nenhum PHP Warning'
     );
     assertTest(
-        strpos($renderedFiscal, 'Unidade #Unidade') === false && strpos($renderedFiscal, 'Unidade Jardins (Matriz)') !== false,
-        'Conformidade multi-filial exibe nomes e contagens reais das unidades sem prefixo duplicado'
+        strpos($renderedFiscal, 'Unidade #Unidade') === false
+        && strpos($renderedFiscal, 'Unidade Jardins (Matriz)') !== false
+        && strpos($renderedFiscal, 'alternarUnidadeFiscal(256)') !== false,
+        'Conformidade multi-filial exibe nomes e contagens reais das unidades com acao de alternancia clicavel'
+    );
+
+    // Testa alternância direta de unidade (255 -> 256) clicando no card de Conformidade Fiscal
+    $tmpSwitchPhp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'test_switch_fiscal.php';
+    file_put_contents($tmpSwitchPhp, "<?php\n" . <<<PHP
+session_start();
+\$_SESSION["usuario_id"] = 876;
+\$_SESSION["usuario_nome"] = "Dr. Roberto Albuquerque";
+\$_SESSION["usuario_cargo"] = "Gerente";
+\$_SESSION["instituicao_id"] = 255;
+\$_SESSION["unidades_permitidas"] = [
+    255 => "Unidade Jardins (Matriz) - São Paulo/SP",
+    256 => "Unidade Moema (Filial) - São Paulo/SP"
+];
+\$_GET["unidade_id"] = 256;
+\$_REQUEST["unidade_id"] = 256;
+chdir({$sysDirExport});
+include "fiscal.php";
+echo "\\n<!-- SESSAO_ATIVA=" . (int)\$_SESSION["instituicao_id"] . " -->";
+PHP
+    );
+    $renderedSwitch = (string)shell_exec('C:\xampp\php\php.exe ' . escapeshellarg($tmpSwitchPhp) . ' 2>&1');
+    @unlink($tmpSwitchPhp);
+    assertTest(
+        strpos($renderedSwitch, '<!-- SESSAO_ATIVA=256 -->') !== false && strpos($renderedSwitch, '12.345.678/0002-76') !== false,
+        'Alternancia entre unidades no Cockpit Fiscal (255 Jardins -> 256 Moema) atualiza sessao e carrega CNPJ da filial'
     );
 
     $vittaDocs = (int)$pdo->query("SELECT COUNT(*) FROM fiscal_documentos WHERE instituicao_id = 255")->fetchColumn();

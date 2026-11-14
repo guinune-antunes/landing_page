@@ -53,10 +53,10 @@ $senhaHash = password_hash('123456', PASSWORD_DEFAULT);
 $permContador = json_encode(['fiscal' => true, 'relatorios' => true], JSON_UNESCAPED_UNICODE);
 
 if ($contadorId > 0) {
-    $pdo->prepare("UPDATE usuarios SET cargo = 'Contador', instituicao_id = ?, permissoes = ?, ativo = 1 WHERE id = ?")
+    $pdo->prepare("UPDATE usuarios SET cargo = 'Contador', instituicao_id = ?, permissoes = ?, acesso_rede = 1, ativo = 1 WHERE id = ?")
         ->execute([$primeiraLojaId, $permContador, $contadorId]);
 } else {
-    $pdo->prepare("INSERT INTO usuarios (instituicao_id, nome, email, senha_hash, cargo, permissoes, ativo) VALUES (?, 'Dr. Henrique Contabilidade Fiscal (CRC-SP)', 'contador@vittapet.com.br', ?, 'Contador', ?, 1)")
+    $pdo->prepare("INSERT INTO usuarios (instituicao_id, nome, email, senha_hash, cargo, permissoes, acesso_rede, ativo) VALUES (?, 'Dr. Henrique Contabilidade Fiscal (CRC-SP)', 'contador@vittapet.com.br', ?, 'Contador', ?, 1, 1)")
         ->execute([$primeiraLojaId, $senhaHash, $permContador]);
     $contadorId = (int)$pdo->lastInsertId();
 }
