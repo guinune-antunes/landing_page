@@ -55,6 +55,9 @@ try {
                 case 'Gerente':
                     header("Location: dashboard_gerente.php");
                     break;
+                case 'Contador':
+                    header("Location: fiscal.php?tab=contador");
+                    break;
                 default:
                     // Atendentes, Tosadores, Veterinários
                     header("Location: dashboard.php");

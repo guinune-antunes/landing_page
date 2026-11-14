@@ -234,6 +234,31 @@ include 'includes/_head.php';
                                 </div>
                             </div>
 
+                            <!-- Enquadramento Fiscal & Conversão DFe -->
+                            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-top: 15px;">
+                                <h4 style="font-size: 0.9rem; color: #0f172a; margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
+                                    <i class="fas fa-file-invoice-dollar" style="color: #0d9488;"></i> Enquadramento Fiscal (NFC-e / NF-e) & Conversão XML
+                                </h4>
+                                <div class="form-group-row" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;">
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label for="prod-ncm" style="font-size: 0.8rem;">NCM (8 dígitos)</label>
+                                        <input type="text" id="prod-ncm" name="ncm" maxlength="10" placeholder="Ex: 23091000" value="<?php echo htmlspecialchars($produto['ncm'] ?? '23091000'); ?>">
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label for="prod-cfop" style="font-size: 0.8rem;">CFOP Padrão</label>
+                                        <input type="text" id="prod-cfop" name="cfop_padrao" maxlength="6" placeholder="5102 ou 5405" value="<?php echo htmlspecialchars($produto['cfop_padrao'] ?? '5102'); ?>">
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label for="prod-csosn" style="font-size: 0.8rem;">CSOSN / CST</label>
+                                        <input type="text" id="prod-csosn" name="csosn_cst" maxlength="6" placeholder="102 ou 500" value="<?php echo htmlspecialchars($produto['csosn_cst'] ?? '102'); ?>">
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label for="prod-fator-conv" style="font-size: 0.8rem;" title="Quantas unidades de venda vêm em 1 fardo/caixa na NF-e do fornecedor">Fator Compra (1 CX = X UN)</label>
+                                        <input type="number" step="0.001" min="1" id="prod-fator-conv" name="fator_conversao_entrada" value="<?php echo htmlspecialchars($produto['fator_conversao_entrada'] ?? '1.000'); ?>">
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- Descrição do Produto -->
                             <div class="form-group" style="margin-top: 15px;">
                                 <label for="prod-descricao">Descrição / Detalhes do Produto</label>

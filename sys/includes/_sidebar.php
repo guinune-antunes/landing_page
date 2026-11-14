@@ -42,11 +42,14 @@ if (!function_exists('temPermissao')) {
     function temPermissao($modulo, $permissoes, $cargo, $modulos_instituicao) {
         // 1. Regra Mestra: Se a loja não contratou o módulo, NINGUÉM acessa
         if (!empty($modulos_instituicao) && (!isset($modulos_instituicao[$modulo]) || $modulos_instituicao[$modulo] != true)) {
-            return false;
+            if ($modulo !== 'fiscal' || array_key_exists('fiscal', $modulos_instituicao)) {
+                return false;
+            }
         }
 
         // 2. Se a loja tem o módulo, verifica a permissão do usuário
-        if ($cargo === 'Gerente') return true; 
+        if ($cargo === 'Gerente') return true;
+        if ($cargo === 'Contador' && $modulo === 'fiscal') return true;
         return isset($permissoes[$modulo]) && $permissoes[$modulo] == true;
     }
 }
@@ -79,6 +82,20 @@ if (!function_exists('temPermissao')) {
             <a href="#" class="nav-item">
                 <i class="fas fa-file-invoice-dollar"></i> Faturas & Planos
             </a>
+
+        <?php elseif ($cargo === 'Contador'): ?>
+
+            <small style="padding-left: 25px; color: #95a5a6; text-transform: uppercase; font-size: 0.7rem; font-weight: bold; letter-spacing: 1px;">Portal Contábil (RBAC)</small>
+
+            <a href="fiscal.php?tab=contador" class="nav-item <?php echo ($paginaAtiva === 'fiscal') ? 'active' : ''; ?>">
+                <i class="fas fa-file-invoice-dollar" style="color: #38bdf8;"></i> Cockpit Fiscal & SPED
+            </a>
+
+            <?php if (temPermissao('relatorios', $permissoes, $cargo, $modulos_instituicao)): ?>
+                <a href="relatorio_financeiro.php" class="nav-item <?php echo ($paginaAtiva === 'relatorios') ? 'active' : ''; ?>">
+                    <i class="fas fa-chart-line"></i> Relatório Financeiro
+                </a>
+            <?php endif; ?>
 
         <?php else: ?>
             
@@ -141,6 +158,21 @@ if (!function_exists('temPermissao')) {
                             <i class="fas fa-address-card"></i> Relatório CRM Cliente
                         </a>
                     <?php endif; ?>
+                <?php endif; ?>
+
+                <?php if (temPermissao('fiscal', $permissoes, $cargo, $modulos_instituicao)): ?>
+                    <a href="fiscal.php" class="nav-item <?php echo ($paginaAtiva === 'fiscal') ? 'active' : ''; ?>" style="display:flex; align-items:center;">
+                        <span><i class="fas fa-file-invoice-dollar" style="color: #10b981;"></i> Cockpit Fiscal</span><?php
+                        try {
+                            $stPendFisc = $pdo->prepare("SELECT COUNT(*) FROM fiscal_documentos WHERE instituicao_id = ? AND status IN ('rejeitada','contingencia_offline')");
+                            $stPendFisc->execute([(int)($id_loja ?? 0)]);
+                            $qtdPendFisc = (int)$stPendFisc->fetchColumn();
+                            if ($qtdPendFisc > 0) {
+                                echo '<span style="background:#f59e0b; color:#0f172a; border-radius:10px; padding:2px 7px; font-size:0.72rem; font-weight:800; margin-right:15px; margin-left:auto;">' . $qtdPendFisc . '</span>';
+                            }
+                        } catch (Throwable $eFiscNav) {}
+                        ?>
+                    </a>
                 <?php endif; ?>
 
                 <?php if (temPermissao('equipe', $permissoes, $cargo, $modulos_instituicao)): ?>

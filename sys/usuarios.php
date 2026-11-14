@@ -119,6 +119,7 @@ try {
                             <option value="Atendente">Atendente</option>
                             <option value="Tosador">Tosador</option>
                             <option value="Veterinário">Veterinário</option>
+                            <option value="Contador">Contador Externo (RBAC Fiscal & SPED)</option>
                             <option value="Gerente">Gerente (Acesso Total)</option>
                         </select>
                     </div>
@@ -152,6 +153,10 @@ try {
                         <div><strong>Módulo de Estoque (Painel de Tarefas)</strong></div>
                         <label class="switch"><input type="checkbox" id="perm-estoque"><span class="slider"></span></label>
                     </div>
+                    <div class="perm-row">
+                        <div><strong>Módulo Fiscal & Contador (NFC-e / NFS-e / SPED)</strong></div>
+                        <label class="switch"><input type="checkbox" id="perm-fiscal"><span class="slider"></span></label>
+                    </div>
                 </div>
             </form>
         </div>
@@ -178,6 +183,7 @@ try {
                         <option value="Atendente">Atendente</option>
                         <option value="Tosador">Tosador</option>
                         <option value="Veterinário">Veterinário</option>
+                        <option value="Contador">Contador Externo (RBAC Fiscal & SPED)</option>
                         <option value="Gerente">Gerente (Acesso Total)</option>
                     </select>
                 </div>
@@ -201,15 +207,17 @@ try {
                         <label class="switch"><input type="checkbox" id="edit-perm-estoque"><span class="slider"></span></label>
                     </div>
                     <div class="perm-row">
-                        <div><strong>Módulo de Estoque (Painel de Tarefas)</strong></div>
-                        <label class="switch"><input type="checkbox" id="edit-perm-estoque"><span class="slider"></span></label>
-                    </div>
-                    <div class="perm-row">
                         <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
                         <strong>Módulo CRM Vendas (Contato Ativo)</strong>
                         <label class="switch"><input type="checkbox" id="edit-perm-crm_vendas"><span class="slider"></span></label>
                     </div>
-</div>
+                    </div>
+                    <div class="perm-row">
+                        <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+                            <strong>Módulo Fiscal & Contador (NFC-e / NFS-e / SPED)</strong>
+                            <label class="switch"><input type="checkbox" id="edit-perm-fiscal"><span class="slider"></span></label>
+                        </div>
+                    </div>
                 </div>
             </form>
             
@@ -251,11 +259,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     document.getElementById('user-cargo').addEventListener('change', function() {
         const isGerente = this.value === 'Gerente';
-        ['perm-clientes', 'perm-agenda', 'perm-financeiro', 'perm-estoque'].forEach(id => {
+        const isContador = this.value === 'Contador';
+        ['perm-clientes', 'perm-agenda', 'perm-financeiro', 'perm-estoque', 'perm-fiscal'].forEach(id => {
             const checkbox = document.getElementById(id);
-            if(isGerente) {
+            if (!checkbox) return;
+            if (isGerente) {
                 checkbox.checked = true;
                 checkbox.disabled = true;
+            } else if (isContador) {
+                checkbox.checked = (id === 'perm-fiscal');
+                checkbox.disabled = false;
             } else {
                 checkbox.disabled = false;
             }
@@ -272,7 +285,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 clientes: document.getElementById('perm-clientes').checked,
                 agenda: document.getElementById('perm-agenda').checked,
                 financeiro: document.getElementById('perm-financeiro').checked,
-                estoque: document.getElementById('perm-estoque').checked
+                estoque: document.getElementById('perm-estoque').checked,
+                fiscal: document.getElementById('perm-fiscal') ? document.getElementById('perm-fiscal').checked : false
             }
         };
 
@@ -350,11 +364,19 @@ document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('edit-perm-agenda').checked = !!permissoes.agenda;
             document.getElementById('edit-perm-financeiro').checked = !!permissoes.financeiro;
             document.getElementById('edit-perm-estoque').checked = !!permissoes.estoque;
+            if (document.getElementById('edit-perm-crm_vendas')) {
+                document.getElementById('edit-perm-crm_vendas').checked = !!permissoes.crm_vendas;
+            }
+            if (document.getElementById('edit-perm-fiscal')) {
+                document.getElementById('edit-perm-fiscal').checked = !!(permissoes.fiscal || cargo === 'Contador');
+            }
 
             const isGerente = (cargo === 'Gerente');
-            ['edit-perm-clientes', 'edit-perm-agenda', 'edit-perm-financeiro', 'edit-perm-estoque'].forEach(checkId => {
-                document.getElementById(checkId).disabled = isGerente;
-                if(isGerente) document.getElementById(checkId).checked = true;
+            ['edit-perm-clientes', 'edit-perm-agenda', 'edit-perm-financeiro', 'edit-perm-estoque', 'edit-perm-fiscal'].forEach(checkId => {
+                const elChk = document.getElementById(checkId);
+                if (!elChk) return;
+                elChk.disabled = isGerente;
+                if(isGerente) elChk.checked = true;
             });
 
             const inputNovaSenha = document.getElementById('edit-user-nova-senha');
@@ -396,7 +418,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 agenda: document.getElementById('edit-perm-agenda').checked,
                 financeiro: document.getElementById('edit-perm-financeiro').checked,
                 estoque: document.getElementById('edit-perm-estoque').checked,
-                crm_vendas: document.getElementById('edit-perm-crm_vendas').checked
+                crm_vendas: document.getElementById('edit-perm-crm_vendas').checked,
+                fiscal: document.getElementById('edit-perm-fiscal') ? document.getElementById('edit-perm-fiscal').checked : false
             }
         };
 

@@ -1514,6 +1514,25 @@ document.addEventListener('DOMContentLoaded', function() {
                         }
                     }
 
+                    const fiscalInfoEl = document.getElementById('sucesso-fiscal-info');
+                    if (fiscalInfoEl) {
+                        if (res.fiscal && Array.isArray(res.fiscal.documentos) && res.fiscal.documentos.length > 0) {
+                            const tags = res.fiscal.documentos.map(d => {
+                                const stLabel = d.status === 'autorizada'
+                                    ? '✅ Autorizada'
+                                    : (d.status === 'contingencia_offline' ? '⚡ Contingência Offline' : '⚠️ Retida na Fila Fiscal');
+                                return `<strong>${d.modelo} #${d.numero_nota}</strong> (${stLabel})`;
+                            }).join(' &bull; ');
+                            fiscalInfoEl.style.background = res.fiscal.tem_pendencia ? '#fffbeb' : '#f0f9ff';
+                            fiscalInfoEl.style.color = res.fiscal.tem_pendencia ? '#b45309' : '#0369a1';
+                            fiscalInfoEl.style.borderColor = res.fiscal.tem_pendencia ? '#fde68a' : '#bae6fd';
+                            fiscalInfoEl.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>🧾 <strong>Motor Fiscal:</strong> ${tags}</span><a href="fiscal.php" style="color:inherit;text-decoration:underline;font-weight:700;">Abrir Cockpit</a></div>`;
+                            fiscalInfoEl.style.display = 'block';
+                        } else {
+                            fiscalInfoEl.style.display = 'none';
+                        }
+                    }
+
                     // Se participou de fidelidade e gerou dados de WhatsApp
                     if (res.fidelidade && res.fidelidade.participou) {
                         const fid = res.fidelidade;

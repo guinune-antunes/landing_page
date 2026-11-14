@@ -35,6 +35,13 @@ $descricao = !empty($data['descricao']) ? trim($data['descricao']) : null;
 $fornecedor = !empty($data['fornecedor']) ? trim($data['fornecedor']) : null;
 $unidade = !empty($data['unidade']) ? trim($data['unidade']) : 'Unidade';
 
+// Campos Fiscais & Conversão de Entrada XML
+$ncmDefault = ($categoria === 'Ração') ? '23091000' : (in_array($categoria, ['Medicamento', 'Vacina'], true) ? '30049099' : ($categoria === 'Higiene & Estética' ? '33079000' : '42010090'));
+$ncm = !empty($data['ncm']) ? preg_replace('/\D/', '', (string)$data['ncm']) : $ncmDefault;
+$cfop_padrao = !empty($data['cfop_padrao']) ? trim((string)$data['cfop_padrao']) : (in_array($categoria, ['Medicamento', 'Vacina', 'Higiene & Estética'], true) ? '5405' : '5102');
+$csosn_cst = !empty($data['csosn_cst']) ? trim((string)$data['csosn_cst']) : ($cfop_padrao === '5405' ? '500' : '102');
+$fator_conversao = !empty($data['fator_conversao_entrada']) ? max(1.0, (float)str_replace(',', '.', (string)$data['fator_conversao_entrada'])) : 1.000;
+
 // Inteligência CRM Ração
 $energia = !empty($data['energia_metabolizavel_kg']) ? (float)$data['energia_metabolizavel_kg'] : null;
 if ($categoria === 'Ração' && empty($energia)) {
@@ -72,13 +79,15 @@ try {
                     instituicao_id, nome_produto, marca, categoria, descricao, 
                     codigo_barras, preco_custo, preco_venda, quantidade_estoque, 
                     unidade, tamanho_embalagem_kg, energia_metabolizavel_kg, 
-                    fornecedor, data_fabricacao, data_validade, imagem
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    fornecedor, data_fabricacao, data_validade, imagem,
+                    ncm, cfop_padrao, csosn_cst, fator_conversao_entrada
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([
             $id_loja, $data['nome_produto'], $marca, $categoria, $descricao,
             $codigo_barras, $preco_custo, $preco_venda, $estoque,
-            $unidade, $peso, $energia, $fornecedor, $fab, $val, $caminhoImagem
+            $unidade, $peso, $energia, $fornecedor, $fab, $val, $caminhoImagem,
+            $ncm, $cfop_padrao, $csosn_cst, $fator_conversao
         ]);
         $novoId = $pdo->lastInsertId();
         $msg = 'Produto cadastrado com sucesso no estoque!';
@@ -91,12 +100,14 @@ try {
                     nome_produto = ?, marca = ?, categoria = ?, descricao = ?, codigo_barras = ?, 
                     preco_custo = ?, preco_venda = ?, quantidade_estoque = ?, unidade = ?, 
                     tamanho_embalagem_kg = ?, energia_metabolizavel_kg = ?, fornecedor = ?, 
-                    data_fabricacao = ?, data_validade = ?, imagem = ?
+                    data_fabricacao = ?, data_validade = ?, imagem = ?,
+                    ncm = ?, cfop_padrao = ?, csosn_cst = ?, fator_conversao_entrada = ?
                     WHERE id = ? AND instituicao_id = ?";
             $params = [
                 $data['nome_produto'], $marca, $categoria, $descricao, $codigo_barras,
                 $preco_custo, $preco_venda, $estoque, $unidade,
                 $peso, $energia, $fornecedor, $fab, $val, $caminhoImagem,
+                $ncm, $cfop_padrao, $csosn_cst, $fator_conversao,
                 $data['id'], $id_loja
             ];
         } else {
@@ -105,12 +116,14 @@ try {
                     nome_produto = ?, marca = ?, categoria = ?, descricao = ?, codigo_barras = ?, 
                     preco_custo = ?, preco_venda = ?, quantidade_estoque = ?, unidade = ?, 
                     tamanho_embalagem_kg = ?, energia_metabolizavel_kg = ?, fornecedor = ?, 
-                    data_fabricacao = ?, data_validade = ?
+                    data_fabricacao = ?, data_validade = ?,
+                    ncm = ?, cfop_padrao = ?, csosn_cst = ?, fator_conversao_entrada = ?
                     WHERE id = ? AND instituicao_id = ?";
             $params = [
                 $data['nome_produto'], $marca, $categoria, $descricao, $codigo_barras,
                 $preco_custo, $preco_venda, $estoque, $unidade,
                 $peso, $energia, $fornecedor, $fab, $val,
+                $ncm, $cfop_padrao, $csosn_cst, $fator_conversao,
                 $data['id'], $id_loja
             ];
         }

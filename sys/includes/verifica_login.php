@@ -23,6 +23,8 @@ if (!function_exists('verificarPermissao')) {
                 header("Location: dashboard_super.php"); 
             } else if ($cargoUsuario === 'Gerente') {
                 header("Location: dashboard_gerente.php");
+            } else if ($cargoUsuario === 'Contador') {
+                header("Location: fiscal.php?tab=contador");
             } else {
                 header("Location: dashboard.php"); 
             }

@@ -354,6 +354,7 @@ $servicosCatalogo = $stServPdv->fetchAll(PDO::FETCH_ASSOC);
             Venda #<strong id="sucesso-venda-num">0</strong> finalizada no valor de <strong id="sucesso-venda-total" style="color: #0f172a;">R$ 0,00</strong>.
         </p>
         <div id="sucesso-desconto-info" style="display: none; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; font-weight: 600; margin-bottom: 14px;"></div>
+        <div id="sucesso-fiscal-info" style="display: none; background: #f0f9ff; color: #0369a1; border: 1px solid #bae6fd; border-radius: 10px; padding: 9px 12px; font-size: 0.8rem; font-weight: 600; margin-bottom: 14px; text-align: left;"></div>
 
         <!-- Box de Fidelidade (se o cliente participou) -->
         <div id="sucesso-box-fidelidade" style="background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 14px; padding: 14px; margin-bottom: 20px; text-align: left;">

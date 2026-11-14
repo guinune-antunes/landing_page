@@ -17,6 +17,7 @@ try {
     require 'conexao.php';
     require_once __DIR__ . '/includes/unidades.php';
     require_once __DIR__ . '/includes/motor_fidelidade.php';
+    require_once __DIR__ . '/includes/motor_fiscal.php';
 
     // 2. Segurança: Verifica se está logado
     if (!isset($_SESSION['instituicao_id'])) {
@@ -294,6 +295,20 @@ try {
         ];
     }
 
+    // 8. Desmembramento Fiscal Automático (Mercadorias -> NFC-e/NF-e | Serviços -> NFS-e) sem bloquear o caixa
+    $fiscalResumo = ['emitido' => false, 'documentos' => [], 'tem_pendencia' => false];
+    try {
+        $opcoesFiscal = isset($data['opcoes_fiscal']) && is_array($data['opcoes_fiscal']) ? $data['opcoes_fiscal'] : [];
+        $fiscalResumo = fiscalProcessarEmissaoVendaPdv($pdo, $id_loja, $venda_id, $cliente_id, $itensNorm, $eval, $opcoesFiscal);
+    } catch (Throwable $eFiscal) {
+        $fiscalResumo = [
+            'emitido'       => false,
+            'documentos'    => [],
+            'tem_pendencia' => true,
+            'aviso_fila'    => 'Venda concluída! A emissão fiscal ficou retida para processamento no Cockpit Fiscal.',
+        ];
+    }
+
     $pdo->commit();
 
     ob_clean();
@@ -309,6 +324,7 @@ try {
         'promocoes'          => $eval['promocoes'],
         'regras_bloqueadas'  => $eval['regras_bloqueadas'],
         'fidelidade'         => $fidelidadeInfo,
+        'fiscal'             => $fiscalResumo,
     ]);
 
 } catch (Throwable $e) {
