@@ -33,6 +33,86 @@ $inputData = json_decode($rawInput, true) ?: [];
 
 $acao = $_POST['acao'] ?? $_GET['acao'] ?? ($inputData['acao'] ?? '');
 
+/**
+ * Processa upload opcional ou remoção de imagem de fundo de cartão.
+ * Retorna [bool $ok, ?string $caminhoRelativo, ?string $erro].
+ */
+function crmProcessarUploadImagemCartao(string $fieldName, string $prefix, int $idLoja, ?string $imagemAtual = null, bool $remover = false): array {
+    if (!isset($_FILES[$fieldName]) || $_FILES[$fieldName]['error'] === UPLOAD_ERR_NO_FILE) {
+        return [true, $remover ? null : $imagemAtual, null];
+    }
+
+    $file = $_FILES[$fieldName];
+    if ($file['error'] === UPLOAD_ERR_INI_SIZE || $file['error'] === UPLOAD_ERR_FORM_SIZE) {
+        return [false, $imagemAtual, 'A imagem de fundo excede o tamanho máximo permitido (5 MB).'];
+    }
+    if ($file['error'] !== UPLOAD_ERR_OK) {
+        return [false, $imagemAtual, 'Falha no upload da imagem de fundo (código ' . (int)$file['error'] . ').'];
+    }
+
+    $maxBytes = 5 * 1024 * 1024;
+    if ((int)($file['size'] ?? 0) <= 0 || (int)$file['size'] > $maxBytes) {
+        return [false, $imagemAtual, 'A imagem de fundo deve ter tamanho entre 1 byte e 5 MB.'];
+    }
+
+    $tmpPath = $file['tmp_name'] ?? '';
+    $imgInfo = ($tmpPath !== '' && is_file($tmpPath)) ? @getimagesize($tmpPath) : false;
+    $mapaTipos = [
+        IMAGETYPE_JPEG => 'jpg',
+        IMAGETYPE_PNG  => 'png',
+        IMAGETYPE_GIF  => 'gif',
+    ];
+    if (defined('IMAGETYPE_WEBP')) {
+        $mapaTipos[IMAGETYPE_WEBP] = 'webp';
+    }
+
+    if (!$imgInfo || !isset($mapaTipos[$imgInfo[2]])) {
+        return [false, $imagemAtual, 'Formato inválido para imagem de fundo. Use JPG, PNG, WEBP ou GIF válidos.'];
+    }
+
+    $extSafe = $mapaTipos[$imgInfo[2]];
+    $dirDestino = __DIR__ . '/uploads/cartoes';
+    if (!is_dir($dirDestino) && !@mkdir($dirDestino, 0775, true)) {
+        return [false, $imagemAtual, 'Não foi possível preparar a pasta de uploads dos cartões.'];
+    }
+
+    $novoNome = $prefix . '_' . $idLoja . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $extSafe;
+    $destino = $dirDestino . '/' . $novoNome;
+
+    if (!move_uploaded_file($tmpPath, $destino)) {
+        return [false, $imagemAtual, 'Não foi possível gravar a imagem enviada no servidor.'];
+    }
+
+    return [true, 'uploads/cartoes/' . $novoNome, null];
+}
+
+/**
+ * Remove arquivo local antigo em uploads/cartoes caso nenhuma outra regra ou config o utilize.
+ */
+function crmRemoverArquivoImagemCartaoLocal(PDO $pdo, ?string $caminhoRelativo, int $ignorarRegraId = 0): void {
+    if (empty($caminhoRelativo) || strpos($caminhoRelativo, 'uploads/cartoes/') !== 0 || strpos($caminhoRelativo, '..') !== false) {
+        return;
+    }
+
+    $stRegra = $pdo->prepare("SELECT COUNT(*) FROM fidelidade_regras WHERE imagem_fundo = ? AND id <> ?");
+    $stRegra->execute([$caminhoRelativo, $ignorarRegraId]);
+    if ((int)$stRegra->fetchColumn() > 0) {
+        return;
+    }
+
+    $stCfg = $pdo->prepare("SELECT COUNT(*) FROM fidelidade_config WHERE imagem_fundo = ?");
+    $stCfg->execute([$caminhoRelativo]);
+    if ((int)$stCfg->fetchColumn() > 0) {
+        return;
+    }
+
+    $baseDir = realpath(__DIR__ . '/uploads/cartoes');
+    $fullPath = realpath(__DIR__ . '/' . $caminhoRelativo);
+    if ($baseDir && $fullPath && strpos($fullPath, $baseDir . DIRECTORY_SEPARATOR) === 0 && is_file($fullPath)) {
+        @unlink($fullPath);
+    }
+}
+
 try {
     // ════════════════════════════════════════════════════════════
     // 0. GESTÃO MODULAR DE REGRAS DE FIDELIDADE & DESCONTOS
@@ -139,6 +219,19 @@ try {
             exit;
         }
 
+        $imagemAtual = null;
+        if ($regra_id > 0) {
+            $stImgAtual = $pdo->prepare("SELECT imagem_fundo FROM fidelidade_regras WHERE id = ? AND instituicao_id = ?");
+            $stImgAtual->execute([$regra_id, $id_loja_fid]);
+            $imagemAtual = $stImgAtual->fetchColumn() ?: null;
+        }
+        $removerImg = !empty($params['remover_imagem_fundo']);
+        [$uploadOk, $imagem_fundo, $uploadErr] = crmProcessarUploadImagemCartao('imagem_fundo', 'cartao_regra', $id_loja_fid, $imagemAtual, $removerImg);
+        if (!$uploadOk) {
+            echo json_encode(['success' => false, 'message' => $uploadErr]);
+            exit;
+        }
+
         if ($regra_id > 0) {
             $stmt = $pdo->prepare("UPDATE fidelidade_regras SET 
                 nome_regra = ?, descricao = ?, tipo_mecanica = ?, categoria_alvo = ?, item_alvo_id = ?, item_alvo_tipo = ?,
@@ -146,7 +239,7 @@ try {
                 recompensa_valor = ?, recompensa_item_id = ?, recompensa_item_tipo = ?, limite_desconto_recompensa = ?,
                 data_inicio = ?, data_fim = ?, politica_reentrada = ?, limite_ciclos_cliente = ?, limite_usos_global = ?,
                 cooldown_dias = ?, contagem_por_item = ?, acumular_sobra = ?, auto_resgatar_pdv = ?, acumular_com_outras = ?,
-                prioridade = ?, cor_hex = ?, cor_secundaria = ?, icone = ?, texto_cartao = ?, ativo = ?
+                prioridade = ?, cor_hex = ?, cor_secundaria = ?, icone = ?, texto_cartao = ?, imagem_fundo = ?, ativo = ?
                 WHERE id = ? AND instituicao_id = ?");
             $stmt->execute([
                 $nome_regra, $descricao, $tipo_mecanica, $categoria_alvo, $item_alvo_id, $item_alvo_tipo,
@@ -154,9 +247,12 @@ try {
                 $recompensa_valor, $recompensa_item_id, $recompensa_item_tipo, $limite_desconto,
                 $data_inicio, $data_fim, $politica_reentrada, $limite_ciclos_cliente, $limite_usos_global,
                 $cooldown_dias, $contagem_por_item, $acumular_sobra, $auto_resgatar_pdv, $acumular_com_outras,
-                $prioridade, $cor_hex, $cor_secundaria, $icone, $texto_cartao, $ativo,
+                $prioridade, $cor_hex, $cor_secundaria, $icone, $texto_cartao, $imagem_fundo, $ativo,
                 $regra_id, $id_loja_fid
             ]);
+            if (!empty($imagemAtual) && $imagemAtual !== $imagem_fundo) {
+                crmRemoverArquivoImagemCartaoLocal($pdo, $imagemAtual, $regra_id);
+            }
             $msg = 'Regra de fidelidade atualizada com sucesso!';
         } else {
             $stmt = $pdo->prepare("INSERT INTO fidelidade_regras 
@@ -165,21 +261,21 @@ try {
                  recompensa_valor, recompensa_item_id, recompensa_item_tipo, limite_desconto_recompensa,
                  data_inicio, data_fim, politica_reentrada, limite_ciclos_cliente, limite_usos_global,
                  cooldown_dias, contagem_por_item, acumular_sobra, auto_resgatar_pdv, acumular_com_outras,
-                 prioridade, cor_hex, cor_secundaria, icone, texto_cartao, ativo)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                 prioridade, cor_hex, cor_secundaria, icone, texto_cartao, imagem_fundo, ativo)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([
                 $id_loja_fid, $nome_regra, $descricao, $tipo_mecanica, $categoria_alvo, $item_alvo_id, $item_alvo_tipo,
                 $condicao_tipo, $condicao_valor, $dias_semana_ativos, $recompensa_tipo,
                 $recompensa_valor, $recompensa_item_id, $recompensa_item_tipo, $limite_desconto,
                 $data_inicio, $data_fim, $politica_reentrada, $limite_ciclos_cliente, $limite_usos_global,
                 $cooldown_dias, $contagem_por_item, $acumular_sobra, $auto_resgatar_pdv, $acumular_com_outras,
-                $prioridade, $cor_hex, $cor_secundaria, $icone, $texto_cartao, $ativo
+                $prioridade, $cor_hex, $cor_secundaria, $icone, $texto_cartao, $imagem_fundo, $ativo
             ]);
             $regra_id = $pdo->lastInsertId();
             $msg = 'Nova regra de fidelidade criada com sucesso!';
         }
 
-        echo json_encode(['success' => true, 'message' => $msg, 'regra_id' => $regra_id]);
+        echo json_encode(['success' => true, 'message' => $msg, 'regra_id' => $regra_id, 'imagem_fundo' => $imagem_fundo]);
         exit;
     }
 
@@ -187,8 +283,15 @@ try {
     if ($acao === 'excluir_regra') {
         $params = !empty($inputData) ? $inputData : $_POST;
         $regra_id = intval($params['id'] ?? 0);
+        $stImgDel = $pdo->prepare("SELECT imagem_fundo FROM fidelidade_regras WHERE id = ? AND instituicao_id = ?");
+        $stImgDel->execute([$regra_id, $id_loja_fid]);
+        $imgAntiga = $stImgDel->fetchColumn() ?: null;
+
         $pdo->prepare("DELETE FROM cliente_progresso_regras WHERE regra_id = ? AND instituicao_id = ?")->execute([$regra_id, $id_loja_fid]);
         $pdo->prepare("DELETE FROM fidelidade_regras WHERE id = ? AND instituicao_id = ?")->execute([$regra_id, $id_loja_fid]);
+        if ($imgAntiga) {
+            crmRemoverArquivoImagemCartaoLocal($pdo, $imgAntiga, $regra_id);
+        }
         echo json_encode(['success' => true, 'message' => 'Regra removida com sucesso!']);
         exit;
     }
@@ -310,7 +413,7 @@ try {
             $regras_aceleradores = $row['regras_aceleradores'] ?? json_encode(['terca_dobro' => true, 'aniversario' => true, 'servicos_bonus' => true]);
         }
 
-        // Upload de Logo se houver
+        // Upload de Logo e Imagem de Fundo se houver
         $logo_cartao = $row['logo_cartao'] ?? null;
         if (isset($_FILES['logo_cartao']) && $_FILES['logo_cartao']['error'] === UPLOAD_ERR_OK) {
             $ext = strtolower(pathinfo($_FILES['logo_cartao']['name'], PATHINFO_EXTENSION));
@@ -321,6 +424,14 @@ try {
                     $logo_cartao = 'uploads/logos/' . $novoNome;
                 }
             }
+        }
+
+        $imagemFundoAtualCfg = $row['imagem_fundo'] ?? null;
+        $removerImgCfg = !empty($_POST['remover_imagem_fundo']);
+        [$cfgUploadOk, $imagem_fundo_cfg, $cfgUploadErr] = crmProcessarUploadImagemCartao('imagem_fundo', 'cartao_vip', $id_loja_fid, $imagemFundoAtualCfg, $removerImgCfg);
+        if (!$cfgUploadOk) {
+            echo json_encode(['success' => false, 'message' => $cfgUploadErr]);
+            exit;
         }
 
         if (isset($_POST['tier_bronze_meta']) || isset($_POST['tier_prata_meta']) || isset($_POST['tier_ouro_meta'])) {
@@ -343,7 +454,7 @@ try {
                     tipo_programa = ?, compras_para_recompensa = ?, recompensa_tipo = ?, recompensa_valor = ?, 
                     limite_desconto_recompensa = ?, reais_por_ponto = ?, cashback_percentual = ?, validade_meses = ?, 
                     notificar_expiracao = ?, dias_aviso_expiracao = ?, notificar_whatsapp = ?, notificar_email = ?, 
-                    cor_cartao_hex = ?, cor_cartao_secundaria = ?, estilo_cartao = ?, logo_cartao = ?, texto_cartao = ?, 
+                    cor_cartao_hex = ?, cor_cartao_secundaria = ?, estilo_cartao = ?, logo_cartao = ?, texto_cartao = ?, imagem_fundo = ?, 
                     regras_aceleradores = ?, tiers_config = ?
                     WHERE instituicao_id = ?";
             $stmt = $pdo->prepare($sql);
@@ -351,23 +462,26 @@ try {
                 $tipo_programa, $compras_para_recompensa, $recompensa_tipo, $recompensa_valor,
                 $limite_desconto_recompensa, $reais_por_ponto, $cashback_percentual, $validade_meses,
                 $notificar_expiracao, $dias_aviso_expiracao, $notificar_whatsapp, $notificar_email,
-                $cor_cartao_hex, $cor_cartao_secundaria, $estilo_cartao, $logo_cartao, $texto_cartao,
+                $cor_cartao_hex, $cor_cartao_secundaria, $estilo_cartao, $logo_cartao, $texto_cartao, $imagem_fundo_cfg,
                 $regras_aceleradores, $tiers_config, $id_loja_fid
             ]);
+            if (!empty($imagemFundoAtualCfg) && $imagemFundoAtualCfg !== $imagem_fundo_cfg) {
+                crmRemoverArquivoImagemCartaoLocal($pdo, $imagemFundoAtualCfg);
+            }
         } else {
             $sql = "INSERT INTO fidelidade_config 
                     (instituicao_id, tipo_programa, compras_para_recompensa, recompensa_tipo, recompensa_valor, 
                      limite_desconto_recompensa, reais_por_ponto, cashback_percentual, validade_meses, 
                      notificar_expiracao, dias_aviso_expiracao, notificar_whatsapp, notificar_email, 
-                     cor_cartao_hex, cor_cartao_secundaria, estilo_cartao, logo_cartao, texto_cartao, 
+                     cor_cartao_hex, cor_cartao_secundaria, estilo_cartao, logo_cartao, texto_cartao, imagem_fundo, 
                      regras_aceleradores, tiers_config)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             $stmt = $pdo->prepare($sql);
             $stmt->execute([
                 $id_loja_fid, $tipo_programa, $compras_para_recompensa, $recompensa_tipo, $recompensa_valor,
                 $limite_desconto_recompensa, $reais_por_ponto, $cashback_percentual, $validade_meses,
                 $notificar_expiracao, $dias_aviso_expiracao, $notificar_whatsapp, $notificar_email,
-                $cor_cartao_hex, $cor_cartao_secundaria, $estilo_cartao, $logo_cartao, $texto_cartao,
+                $cor_cartao_hex, $cor_cartao_secundaria, $estilo_cartao, $logo_cartao, $texto_cartao, $imagem_fundo_cfg,
                 $regras_aceleradores, $tiers_config
             ]);
         }
@@ -375,7 +489,8 @@ try {
         echo json_encode([
             'success' => true, 
             'message' => 'Configurações de fidelização salvas com sucesso!',
-            'logo_url' => $logo_cartao
+            'logo_url' => $logo_cartao,
+            'imagem_fundo' => $imagem_fundo_cfg
         ]);
         exit;
     }

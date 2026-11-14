@@ -557,6 +557,136 @@ try {
         ok(empty($jsRede['errors']), "Inline <script> em dashboard_rede.php passa node --check", implode(' ; ', $jsRede['errors']));
     }
 
+    // helper multipart/form-data para testar upload de imagem de fundo no cartão
+    $buildMultipart = function(array $fields, ?array $fileField = null): array {
+        $boundary = '----PetCrmBoundary' . bin2hex(random_bytes(6));
+        $eol = "\r\n";
+        $raw = '';
+        foreach ($fields as $k => $v) {
+            $raw .= "--{$boundary}{$eol}";
+            $raw .= "Content-Disposition: form-data; name=\"{$k}\"{$eol}{$eol}";
+            $raw .= (string)$v . $eol;
+        }
+        if ($fileField) {
+            $raw .= "--{$boundary}{$eol}";
+            $raw .= "Content-Disposition: form-data; name=\"{$fileField['name']}\"; filename=\"{$fileField['filename']}\"{$eol}";
+            $raw .= "Content-Type: {$fileField['mime']}{$eol}{$eol}";
+            $raw .= $fileField['content'] . $eol;
+        }
+        $raw .= "--{$boundary}--{$eol}";
+        return [$boundary, $raw];
+    };
+
+    // 13. Testar upload real, preservação na edição, renderização em cartao_cliente.php e remoção de imagem_fundo
+    $uploadedCardRel = null;
+    $validPngBin = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+
+    // 13a. Rejeita arquivo não-imagem (ex: texto disfarçado de jpg)
+    [$bBad, $rawBad] = $buildMultipart(
+        ['acao' => 'salvar_regra', 'instituicao_id' => $instId, 'nome_regra' => 'Regra Imagem Inválida'],
+        ['name' => 'imagem_fundo', 'filename' => 'malicioso.jpg', 'mime' => 'image/jpeg', 'content' => '<?php echo 1; ?>']
+    );
+    $rBadUpload = httpReq($baseUrl, 'api_fidelidade.php', 'POST', $rawBad, $cookies, ['Content-Type: multipart/form-data; boundary=' . $bBad]);
+    $jBadUpload = json_decode($rBadUpload['body'], true);
+    ok(
+        $rBadUpload['status'] === 200 && isset($jBadUpload['success']) && $jBadUpload['success'] === false,
+        'Upload de arquivo inválido para imagem_fundo do cartão é rejeitado com segurança',
+        substr($rBadUpload['body'], 0, 200)
+    );
+
+    // 13b. Cria regra modular com PNG válido via multipart/form-data
+    [$bOk, $rawOk] = $buildMultipart(
+        [
+            'acao' => 'salvar_regra',
+            'instituicao_id' => $instId,
+            'nome_regra' => 'Regra Cartão Personalizado',
+            'texto_cartao' => 'Clube Foto VIP',
+            'cor_hex' => '#0d9488',
+            'cor_secundaria' => '#115e59',
+            'condicao_tipo' => 'quantidade_compras',
+            'condicao_valor' => '5',
+            'recompensa_tipo' => 'desconto_percentual',
+            'recompensa_valor' => '20',
+            '_form_politica' => '1',
+            'acumular_sobra' => '1',
+            'auto_resgatar_pdv' => '1',
+            'acumular_com_outras' => '1',
+        ],
+        ['name' => 'imagem_fundo', 'filename' => 'fundo_vip.png', 'mime' => 'image/png', 'content' => $validPngBin]
+    );
+    $rUpOk = httpReq($baseUrl, 'api_fidelidade.php', 'POST', $rawOk, $cookies, ['Content-Type: multipart/form-data; boundary=' . $bOk]);
+    $jUpOk = json_decode($rUpOk['body'], true);
+    $regraBgId = (int)($jUpOk['regra_id'] ?? 0);
+    $uploadedCardRel = $jUpOk['imagem_fundo'] ?? null;
+    $uploadedCardAbs = $uploadedCardRel ? (__DIR__ . '/../sys/' . $uploadedCardRel) : '';
+    ok(
+        $rUpOk['status'] === 200 && !empty($jUpOk['success']) && $regraBgId > 0
+            && is_string($uploadedCardRel) && strpos($uploadedCardRel, 'uploads/cartoes/') === 0
+            && $uploadedCardAbs !== '' && is_file($uploadedCardAbs),
+        'POST api_fidelidade.php?acao=salvar_regra salva imagem_fundo válida em uploads/cartoes e persiste no banco',
+        substr($rUpOk['body'], 0, 240)
+    );
+
+    // 13c. Renderização de cartao_cliente.php?loja_id=...&cliente_id=...&regra_id=... exibe imagem_fundo e passa node --check
+    $rCartao = httpReq($baseUrl, "cartao_cliente.php?loja_id={$instId}&cliente_id={$cli1}&regra_id={$regraBgId}", 'GET', null, $cookies);
+    $errCartao = hasPhpRuntimeError($rCartao['body']);
+    $jsCartao = validateInlineScriptsWithNode($rCartao['body'], 'cartao_cliente.php');
+    ok(
+        $rCartao['status'] === 200 && $errCartao === ''
+            && $uploadedCardRel !== null && strpos($rCartao['body'], $uploadedCardRel) !== false
+            && empty($jsCartao['errors']),
+        'cartao_cliente.php renderiza imagem_fundo da regra no cartão virtual sem erros PHP/JS',
+        "status={$rCartao['status']} err={$errCartao} js=" . implode(';', $jsCartao['errors'])
+    );
+
+    // 13d. Editar regra sem enviar arquivo nem remover_imagem_fundo preserva imagem atual
+    [$bKeep, $rawKeep] = $buildMultipart([
+        'acao' => 'salvar_regra',
+        'id' => (string)$regraBgId,
+        'instituicao_id' => $instId,
+        'nome_regra' => 'Regra Cartão Personalizado Editada',
+        'texto_cartao' => 'Clube Foto VIP Editado',
+        '_form_politica' => '1',
+    ]);
+    $rKeep = httpReq($baseUrl, 'api_fidelidade.php', 'POST', $rawKeep, $cookies, ['Content-Type: multipart/form-data; boundary=' . $bKeep]);
+    $jKeep = json_decode($rKeep['body'], true);
+    ok(
+        $rKeep['status'] === 200 && !empty($jKeep['success']) && ($jKeep['imagem_fundo'] ?? null) === $uploadedCardRel,
+        'Editar regra sem novo upload preserva imagem_fundo existente',
+        substr($rKeep['body'], 0, 220)
+    );
+
+    // 13e. Editar regra com remover_imagem_fundo=1 limpa coluna e remove arquivo local
+    [$bRem, $rawRem] = $buildMultipart([
+        'acao' => 'salvar_regra',
+        'id' => (string)$regraBgId,
+        'instituicao_id' => $instId,
+        'nome_regra' => 'Regra Cartão Sem Fundo',
+        'remover_imagem_fundo' => '1',
+        '_form_politica' => '1',
+    ]);
+    $rRem = httpReq($baseUrl, 'api_fidelidade.php', 'POST', $rawRem, $cookies, ['Content-Type: multipart/form-data; boundary=' . $bRem]);
+    $jRem = json_decode($rRem['body'], true);
+    ok(
+        $rRem['status'] === 200 && !empty($jRem['success']) && $jRem['imagem_fundo'] === null
+            && $uploadedCardAbs !== '' && !file_exists($uploadedCardAbs),
+        'Editar regra com remover_imagem_fundo=1 apaga imagem_fundo no banco e remove arquivo em uploads/cartoes',
+        substr($rRem['body'], 0, 220)
+    );
+    if (!empty($uploadedCardAbs) && file_exists($uploadedCardAbs)) {
+        @unlink($uploadedCardAbs);
+    }
+
+    // 14. Verificar inline scripts e marcadores de upload em fidelizacao.php
+    $rFidMarkers = httpReq($baseUrl, 'fidelizacao.php', 'GET', null, $cookies);
+    ok(
+        $rFidMarkers['status'] === 200
+            && strpos($rFidMarkers['body'], 'id="regra-imagem-fundo"') !== false
+            && strpos($rFidMarkers['body'], 'id="btn-remover-img-fundo-regra"') !== false,
+        'fidelizacao.php expõe controles de upload e remoção de imagem_fundo no modal do cartão',
+        "status={$rFidMarkers['status']}"
+    );
+
     echo "\nResumo: {$passed} passed, {$failed} failed.\n";
 } finally {
     if (is_resource($serverProc)) {
@@ -568,6 +698,14 @@ try {
     // Limpeza determinística dos dados QA
     try {
         if ($instId > 0) {
+            $stImgs = $pdo->prepare("SELECT imagem_fundo FROM fidelidade_regras WHERE instituicao_id = ? AND imagem_fundo IS NOT NULL");
+            $stImgs->execute([$instId]);
+            foreach ($stImgs->fetchAll(PDO::FETCH_COLUMN) as $imgRel) {
+                $p = __DIR__ . '/../sys/' . ltrim((string)$imgRel, '/');
+                if (strpos((string)$imgRel, 'uploads/cartoes/') === 0 && is_file($p)) {
+                    @unlink($p);
+                }
+            }
             $pdo->prepare("DELETE FROM fidelidade_transacoes WHERE instituicao_id = ?")->execute([$instId]);
             $pdo->prepare("DELETE FROM promocao_usos WHERE instituicao_id = ?")->execute([$instId]);
             $pdo->prepare("DELETE FROM cliente_progresso_regras WHERE instituicao_id = ?")->execute([$instId]);

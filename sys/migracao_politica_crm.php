@@ -93,7 +93,13 @@ if (!function_exists('aplicarMigracaoPoliticaCrm')) {
             'acumular_sobra'         => "ADD COLUMN `acumular_sobra` TINYINT(1) NOT NULL DEFAULT 1 AFTER `contagem_por_item`",
             'auto_resgatar_pdv'      => "ADD COLUMN `auto_resgatar_pdv` TINYINT(1) NOT NULL DEFAULT 1 AFTER `acumular_sobra`",
             'acumular_com_outras'    => "ADD COLUMN `acumular_com_outras` TINYINT(1) NOT NULL DEFAULT 1 AFTER `auto_resgatar_pdv`",
-            'prioridade'             => "ADD COLUMN `prioridade` INT NOT NULL DEFAULT 10 AFTER `acumular_com_outras`"
+            'prioridade'             => "ADD COLUMN `prioridade` INT NOT NULL DEFAULT 10 AFTER `acumular_com_outras`",
+            'imagem_fundo'           => "ADD COLUMN `imagem_fundo` VARCHAR(255) NULL DEFAULT NULL AFTER `texto_cartao`"
+        ]);
+
+        // 2B. fidelidade_config — suporte a imagem de fundo do cartão principal
+        $addCols('fidelidade_config', [
+            'imagem_fundo' => "ADD COLUMN `imagem_fundo` VARCHAR(255) NULL DEFAULT NULL AFTER `texto_cartao`"
         ]);
 
         // 3. cliente_progresso_regras — rastreio de resgate, cooldown e bloqueio

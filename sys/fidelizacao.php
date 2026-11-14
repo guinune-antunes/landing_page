@@ -630,6 +630,19 @@ include 'includes/_head.php';
                                 </div>
                             </div>
 
+                            <div class="form-group-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px;">
+                                <div class="form-group">
+                                    <label style="font-weight: 600;">Imagem de Fundo do Cartão Base (VIP)</label>
+                                    <input type="file" name="imagem_fundo" accept="image/jpeg,image/png,image/webp,image/gif" class="form-control" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px;">
+                                    <?php if (!empty($cfg['imagem_fundo'])): ?>
+                                        <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.78rem; color: #dc2626; cursor: pointer;">
+                                            <input type="checkbox" name="remover_imagem_fundo" value="1">
+                                            Remover imagem atual (<code><?php echo htmlspecialchars(basename($cfg['imagem_fundo'])); ?></code>)
+                                        </label>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+
                             <div style="display: flex; justify-content: flex-end; margin-top: 15px;">
                                 <button type="submit" class="btn btn-primary" id="btn-salvar-config" style="padding: 10px 20px; font-weight: 700; border-radius: 8px;">
                                     <i class="fas fa-save"></i> Salvar Parâmetros Base
@@ -1087,7 +1100,7 @@ include 'includes/_head.php';
             <button type="button" class="close-modal-btn" onclick="fecharModalConstrutor()" style="background: none; border: none; font-size: 1.6rem; cursor: pointer; color: #94a3b8;">&times;</button>
         </div>
 
-        <form id="form-salvar-regra-modular">
+        <form id="form-salvar-regra-modular" enctype="multipart/form-data">
             <input type="hidden" name="id" id="regra-id-input" value="0">
             <input type="hidden" name="instituicao_id" value="<?php echo $id_loja; ?>">
             <input type="hidden" name="_form_politica" value="1">
@@ -1305,6 +1318,31 @@ include 'includes/_head.php';
                             <option value="fas fa-coins">💰 Moeda / Cashback</option>
                             <option value="fas fa-heart">❤️ Coração Tutor</option>
                         </select>
+                    </div>
+
+                    <div style="margin-bottom: 14px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <label for="regra-imagem-fundo" style="font-size: 0.82rem; font-weight: 600; color: #475569; margin: 0;">
+                                Imagem de Fundo do Cartão:
+                            </label>
+                            <button type="button" id="btn-remover-img-fundo-regra" style="display: none; background: #fee2e2; color: #dc2626; border: 1px solid #fecaca; border-radius: 6px; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; cursor: pointer;">
+                                <i class="fas fa-times"></i> Remover
+                            </button>
+                        </div>
+                        <input type="hidden" name="remover_imagem_fundo" id="regra-remover-imagem-fundo" value="0">
+                        <input type="hidden" id="regra-imagem-fundo-atual" value="">
+                        <label for="regra-imagem-fundo" style="width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #ffffff; border: 1.5px dashed #94a3b8; border-radius: 8px; cursor: pointer; transition: border-color 0.2s;">
+                            <div id="regra-img-thumb-box" style="width: 40px; height: 28px; border-radius: 6px; background: #e2e8f0; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; color: #64748b; font-size: 0.85rem;">
+                                <i class="fas fa-image"></i>
+                            </div>
+                            <div style="min-width: 0; flex: 1;">
+                                <div id="regra-img-nome-arquivo" style="font-size: 0.78rem; font-weight: 600; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                                    Escolher imagem (JPG, PNG, WEBP)
+                                </div>
+                                <div style="font-size: 0.68rem; color: #64748b;">Opcional &bull; Até 5 MB</div>
+                            </div>
+                        </label>
+                        <input type="file" name="imagem_fundo" id="regra-imagem-fundo" accept="image/jpeg,image/png,image/webp,image/gif" style="display: none;">
                     </div>
 
                     <!-- PREVIEW AO VIVO DO CARTÃO DENTRO DO MODAL -->
@@ -2023,12 +2061,52 @@ if (btnResgatarPremio) {
 const modalConstrutor = document.getElementById("modal-construtor-regra");
 const gridRegrasHub = document.getElementById("grid-regras-hub");
 let regrasModularesCarregadas = [];
+let imagemFundoPreviewUrl = "";
+
+function crmEscapeHtml(str) {
+    return String(str ?? "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[s]));
+}
+
+function crmMontarStyleBgCartao(c1, c2, imgUrl) {
+    const prim = c1 || "#0d9488";
+    const sec = c2 || "#115e59";
+    if (imgUrl) {
+        const safeUrl = String(imgUrl).replace(/["'\\\r\n()]/g, "");
+        return `background-color: ${sec}; background-image: linear-gradient(135deg, rgba(15, 23, 42, 0.56), rgba(15, 23, 42, 0.72)), url('${safeUrl}'); background-size: cover; background-position: center; text-shadow: 0 1px 3px rgba(0,0,0,0.45);`;
+    }
+    return `background: linear-gradient(135deg, ${sec}, ${prim});`;
+}
+
+function atualizarVisualImagemFundoModal(imgUrl, nomeArquivo = "") {
+    imagemFundoPreviewUrl = imgUrl || "";
+    const thumbBox = document.getElementById("regra-img-thumb-box");
+    const nomeEl = document.getElementById("regra-img-nome-arquivo");
+    const btnRem = document.getElementById("btn-remover-img-fundo-regra");
+
+    if (imagemFundoPreviewUrl) {
+        if (thumbBox) thumbBox.innerHTML = `<img src="${crmEscapeHtml(imagemFundoPreviewUrl)}" alt="Fundo" style="width:100%;height:100%;object-fit:cover;">`;
+        if (nomeEl) nomeEl.textContent = nomeArquivo || "Imagem de fundo selecionada";
+        if (btnRem) btnRem.style.display = "inline-flex";
+    } else {
+        if (thumbBox) thumbBox.innerHTML = `<i class="fas fa-image"></i>`;
+        if (nomeEl) nomeEl.textContent = "Escolher imagem (JPG, PNG, WEBP)";
+        if (btnRem) btnRem.style.display = "none";
+    }
+    atualizarLivePreviewModal();
+}
 
 function abrirModalConstrutor(dados = null) {
     document.getElementById("form-salvar-regra-modular").reset();
     document.getElementById("regra-id-input").value = "0";
     document.getElementById("modal-regra-titulo").innerText = "Nova Regra de Fidelidade & Desconto";
     document.querySelectorAll('#box-dias-semana input[type="checkbox"]').forEach(chk => { chk.checked = false; });
+
+    const inpFileImg = document.getElementById("regra-imagem-fundo");
+    const inpRemImg = document.getElementById("regra-remover-imagem-fundo");
+    const inpAtualImg = document.getElementById("regra-imagem-fundo-atual");
+    if (inpFileImg) inpFileImg.value = "";
+    if (inpRemImg) inpRemImg.value = "0";
+    if (inpAtualImg) inpAtualImg.value = (dados && dados.imagem_fundo) ? dados.imagem_fundo : "";
 
     // Defaults de política para nova regra
     document.getElementById("regra-politica-reentrada").value = "reiniciar_apos_resgate";
@@ -2104,8 +2182,10 @@ function abrirModalConstrutor(dados = null) {
         document.getElementById("regra-data-fim").value = dados.data_fim ? String(dados.data_fim).replace(' ', 'T').slice(0, 16) : "";
     }
 
+    const imgInicial = (dados && dados.imagem_fundo) ? dados.imagem_fundo : "";
+    const nomeImgInicial = imgInicial ? imgInicial.split("/").pop() : "";
     atualizarCamposDinamicosModal();
-    atualizarLivePreviewModal();
+    atualizarVisualImagemFundoModal(imgInicial, nomeImgInicial);
     modalConstrutor.style.display = "flex";
     if (window.PetCrmSelect2) {
         modalConstrutor.querySelectorAll('select').forEach(s => window.PetCrmSelect2.sync(s));
@@ -2161,7 +2241,24 @@ function atualizarLivePreviewModal() {
     const recVal = document.getElementById("regra-recompensa-valor").value;
 
     const card = document.getElementById("modal-card-live-preview");
-    card.style.background = `linear-gradient(135deg, ${c2}, ${c1})`;
+    if (imagemFundoPreviewUrl) {
+        const safeUrl = String(imagemFundoPreviewUrl).replace(/["'\\\r\n()]/g, "");
+        card.style.background = "";
+        card.style.backgroundColor = c2 || "#115e59";
+        card.style.backgroundImage = `linear-gradient(135deg, rgba(15, 23, 42, 0.56), rgba(15, 23, 42, 0.72)), url("${safeUrl}")`;
+        card.style.backgroundSize = "cover";
+        card.style.backgroundPosition = "center";
+        card.style.backgroundRepeat = "no-repeat";
+        card.style.textShadow = "0 1px 3px rgba(0,0,0,0.45)";
+    } else {
+        card.style.backgroundImage = "";
+        card.style.backgroundSize = "";
+        card.style.backgroundPosition = "";
+        card.style.backgroundRepeat = "";
+        card.style.backgroundColor = "";
+        card.style.textShadow = "";
+        card.style.background = `linear-gradient(135deg, ${c2}, ${c1})`;
+    }
 
     document.getElementById("modal-preview-title").innerText = titulo;
     document.getElementById("modal-preview-icon").innerHTML = `<i class="${icone}"></i>`;
@@ -2195,6 +2292,46 @@ function atualizarLivePreviewModal() {
         el.addEventListener("change", atualizarLivePreviewModal);
     }
 });
+
+const inputRegraImagemFundo = document.getElementById("regra-imagem-fundo");
+if (inputRegraImagemFundo) {
+    inputRegraImagemFundo.addEventListener("change", function() {
+        const inpRem = document.getElementById("regra-remover-imagem-fundo");
+        const inpAtual = document.getElementById("regra-imagem-fundo-atual");
+        if (this.files && this.files[0]) {
+            const file = this.files[0];
+            if (file.size > 5 * 1024 * 1024) {
+                alert("A imagem de fundo deve ter no máximo 5 MB.");
+                this.value = "";
+                const fallback = (inpRem && inpRem.value === "1") ? "" : (inpAtual ? inpAtual.value : "");
+                atualizarVisualImagemFundoModal(fallback, fallback ? fallback.split("/").pop() : "");
+                return;
+            }
+            if (inpRem) inpRem.value = "0";
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                atualizarVisualImagemFundoModal(ev.target.result, file.name);
+            };
+            reader.readAsDataURL(file);
+        } else {
+            const fallback = (inpRem && inpRem.value === "1") ? "" : (inpAtual ? inpAtual.value : "");
+            atualizarVisualImagemFundoModal(fallback, fallback ? fallback.split("/").pop() : "");
+        }
+    });
+}
+
+const btnRemoverImgFundoRegra = document.getElementById("btn-remover-img-fundo-regra");
+if (btnRemoverImgFundoRegra) {
+    btnRemoverImgFundoRegra.addEventListener("click", function() {
+        const inpFile = document.getElementById("regra-imagem-fundo");
+        const inpRem = document.getElementById("regra-remover-imagem-fundo");
+        const inpAtual = document.getElementById("regra-imagem-fundo-atual");
+        if (inpFile) inpFile.value = "";
+        if (inpAtual) inpAtual.value = "";
+        if (inpRem) inpRem.value = "1";
+        atualizarVisualImagemFundoModal("", "");
+    });
+}
 
 // Presets Rápidos
 document.querySelectorAll(".btn-preset-regra").forEach(btn => {
@@ -2349,10 +2486,10 @@ function carregarRegrasModulares() {
                     </div>
 
                     <!-- Mini Cartão Estilizado -->
-                    <div style="background: linear-gradient(135deg, ${r.cor_secundaria || "#115e59"}, ${r.cor_hex || "#0d9488"}); border-radius: 14px; padding: 14px; color: white; margin-bottom: 12px; box-shadow: 0 6px 14px rgba(0,0,0,0.15);">
+                    <div style="${crmMontarStyleBgCartao(r.cor_hex, r.cor_secundaria, r.imagem_fundo)} border-radius: 14px; padding: 14px; color: white; margin-bottom: 12px; box-shadow: 0 6px 14px rgba(0,0,0,0.15);">
                         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
                             <i class="${r.icone || "fas fa-paw"}" style="font-size: 1.1rem;"></i>
-                            <strong style="font-size: 0.95rem;">${r.texto_cartao || r.nome_regra}</strong>
+                            <strong style="font-size: 0.95rem;">${crmEscapeHtml(r.texto_cartao || r.nome_regra)}</strong>
                         </div>
                         <div style="font-size: 0.82rem; opacity: 0.95; display: flex; justify-content: space-between;">
                             <span>${condDesc}</span>
@@ -2385,7 +2522,7 @@ function carregarRegrasModulares() {
                         <button type="button" class="btn btn-sm btn-secondary" onclick="editarRegraPorId(${r.id})" style="flex: 1; border-radius: 6px; font-weight: 600; font-size: 0.82rem;">
                             <i class="fas fa-edit"></i> Editar
                         </button>
-                        <a href="cartao_cliente.php?loja_id=<?php echo $id_loja; ?>" target="_blank" class="btn btn-sm" style="background:#e0f2fe;color:#0369a1;border-radius:6px;font-weight:600;font-size:0.82rem;text-decoration:none;display:inline-flex;align-items:center;padding:6px 10px;">
+                        <a href="cartao_cliente.php?loja_id=<?php echo $id_loja; ?>&regra_id=${r.id}" target="_blank" class="btn btn-sm" style="background:#e0f2fe;color:#0369a1;border-radius:6px;font-weight:600;font-size:0.82rem;text-decoration:none;display:inline-flex;align-items:center;padding:6px 10px;">
                             <i class="fas fa-mobile-alt"></i> Cartão
                         </a>
                         <button type="button" class="btn btn-sm" onclick="excluirRegra(${r.id})" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:6px 10px;cursor:pointer;">

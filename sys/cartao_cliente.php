@@ -5,6 +5,7 @@ require_once __DIR__ . '/includes/motor_fidelidade.php';
 
 $cliente_id = intval($_GET['cliente_id'] ?? 0);
 $loja_id = intval($_GET['loja_id'] ?? 0);
+$regra_id = intval($_GET['regra_id'] ?? 0);
 
 // Se não passou loja, tenta achar pela associação do cliente ou pega a primeira
 if ($loja_id <= 0 && $cliente_id > 0) {
@@ -90,11 +91,84 @@ if (!$cliente) {
         'telefone' => '(41) 98765-4321',
         'cpf' => '123.456.789-00'
     ];
+
+    // Em modo preview/demonstração, exibe as regras modulares ativas da loja
+    $stModDemo = $pdo->prepare("SELECT * FROM fidelidade_regras WHERE instituicao_id = ? AND ativo = 1 ORDER BY prioridade ASC, id DESC");
+    $stModDemo->execute([$loja_fid_id]);
+    foreach ($stModDemo->fetchAll(PDO::FETCH_ASSOC) as $rm) {
+        $metaDemo = ($rm['condicao_tipo'] === 'quantidade_compras') ? max(1, (int)$rm['condicao_valor']) : 0;
+        $rm['progresso_atual'] = $metaDemo > 0 ? min(3, $metaDemo) : 0;
+        $rm['ciclos_completados'] = 1;
+        $rm['_status'] = ['status_label' => 'Disponível no próximo atendimento', 'motivo_bloqueio' => null];
+        $regrasCliente[] = $rm;
+    }
 }
 
-$totalSelos = max(2, (int)($cfg['compras_para_recompensa'] ?? 10));
-$selosAtuais = (int)($fid['selos_atuais'] ?? 0);
-$percentualProgresso = min(100, round(($selosAtuais / $totalSelos) * 100));
+// Regra em foco quando o cartão é aberto a partir de uma regra específica (&regra_id=...)
+$regraFoco = null;
+if ($regra_id > 0) {
+    foreach ($regrasCliente as $rm) {
+        if ((int)$rm['id'] === $regra_id) {
+            $regraFoco = $rm;
+            break;
+        }
+    }
+    if (!$regraFoco) {
+        $stFoco = $pdo->prepare("SELECT * FROM fidelidade_regras WHERE id = ? AND instituicao_id = ?");
+        $stFoco->execute([$regra_id, $loja_fid_id]);
+        $rfRow = $stFoco->fetch(PDO::FETCH_ASSOC);
+        if ($rfRow) {
+            $rfRow['progresso_atual'] = ($rfRow['condicao_tipo'] === 'quantidade_compras') ? min(3, max(1, (int)$rfRow['condicao_valor'])) : 0;
+            $rfRow['ciclos_completados'] = 0;
+            $regraFoco = $rfRow;
+        }
+    }
+}
+
+function crmFormatarTextoRecompensaPhp(array $row): string {
+    $tipo = $row['recompensa_tipo'] ?? '';
+    $val = (float)($row['recompensa_valor'] ?? 0);
+    $fmtVal = rtrim(rtrim(number_format($val, 2, ',', ''), '0'), ',');
+    if ($tipo === 'desconto_percentual') {
+        return "{$fmtVal}% de desconto";
+    }
+    if ($tipo === 'desconto_fixo') {
+        return 'R$ ' . number_format($val, 2, ',', '.') . ' de desconto';
+    }
+    if ($tipo === 'cashback') {
+        return "{$fmtVal}% de cashback";
+    }
+    if ($tipo === 'multiplicador_pontos') {
+        return "{$fmtVal}x pontos";
+    }
+    return 'Item / Serviço Grátis';
+}
+
+function crmEstiloBgCartaoPhp(?string $corPrimaria, ?string $corSecundaria, ?string $imagemFundo): string {
+    $c1 = htmlspecialchars($corPrimaria ?: '#0d9488', ENT_QUOTES, 'UTF-8');
+    $c2 = htmlspecialchars($corSecundaria ?: '#115e59', ENT_QUOTES, 'UTF-8');
+    if (!empty($imagemFundo)) {
+        $safeUrl = str_replace(['"', "'", '\\', "\r", "\n", '(', ')'], '', trim($imagemFundo));
+        $escapedUrl = htmlspecialchars($safeUrl, ENT_QUOTES, 'UTF-8');
+        return "background-color: {$c2}; background-image: linear-gradient(135deg, rgba(15, 23, 42, 0.56), rgba(15, 23, 42, 0.72)), url('{$escapedUrl}'); background-size: cover; background-position: center; background-repeat: no-repeat; text-shadow: 0 1px 3px rgba(0,0,0,0.45);";
+    }
+    return "background: linear-gradient(135deg, {$c2} 0%, {$c1} 100%);";
+}
+
+$cardCorPrimaria = $regraFoco['cor_hex'] ?? ($cfg['cor_cartao_hex'] ?? '#1abc9c');
+$cardCorSecundaria = $regraFoco['cor_secundaria'] ?? ($cfg['cor_cartao_secundaria'] ?? '#2c3e50');
+$cardBgImagem = !empty($regraFoco) ? ($regraFoco['imagem_fundo'] ?? null) : ($cfg['imagem_fundo'] ?? null);
+$cardTituloTexto = $regraFoco ? ($regraFoco['texto_cartao'] ?: $regraFoco['nome_regra']) : ($cfg['texto_cartao'] ?? 'Cartão Fidelidade Pet VIP');
+$cardIcone = $regraFoco['icone'] ?? 'fas fa-paw';
+
+if ($regraFoco) {
+    $totalSelos = ($regraFoco['condicao_tipo'] === 'quantidade_compras') ? max(2, (int)$regraFoco['condicao_valor']) : 1;
+    $selosAtuais = (int)($regraFoco['progresso_atual'] ?? 0);
+} else {
+    $totalSelos = max(2, (int)($cfg['compras_para_recompensa'] ?? 10));
+    $selosAtuais = (int)($fid['selos_atuais'] ?? 0);
+}
+$percentualProgresso = min(100, round(($selosAtuais / max(1, $totalSelos)) * 100));
 
 // Busca promoções ativas da loja + verifica se o cliente já usou
 $stPromos = $pdo->prepare("SELECT p.*,
@@ -111,14 +185,14 @@ $promos = $stPromos->fetchAll(PDO::FETCH_ASSOC);
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?php echo htmlspecialchars($cfg['texto_cartao']); ?> - <?php echo htmlspecialchars($loja['nome_fantasia']); ?></title>
+    <title><?php echo htmlspecialchars($cardTituloTexto); ?> - <?php echo htmlspecialchars($loja['nome_fantasia']); ?></title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         :root {
-            --primary: <?php echo htmlspecialchars($cfg['cor_cartao_hex'] ?? '#1abc9c'); ?>;
-            --secondary: <?php echo htmlspecialchars($cfg['cor_cartao_secundaria'] ?? '#2c3e50'); ?>;
+            --primary: <?php echo htmlspecialchars($cardCorPrimaria); ?>;
+            --secondary: <?php echo htmlspecialchars($cardCorSecundaria); ?>;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Poppins', sans-serif; }
         body {
@@ -148,6 +222,22 @@ $promos = $stPromos->fetchAll(PDO::FETCH_ASSOC);
             position: relative;
             overflow: hidden;
             transition: transform 0.3s ease;
+        }
+        .vip-card > * {
+            position: relative;
+            z-index: 1;
+        }
+        .rule-visual-card {
+            border-radius: 16px;
+            padding: 14px 16px;
+            color: #ffffff;
+            margin-bottom: 10px;
+            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.16);
+            position: relative;
+            overflow: hidden;
+        }
+        .rule-visual-card:last-child {
+            margin-bottom: 0;
         }
         .vip-card:hover {
             transform: translateY(-4px);
@@ -463,19 +553,19 @@ $promos = $stPromos->fetchAll(PDO::FETCH_ASSOC);
 <div class="pass-wrapper">
 
     <!-- 1. CARTÃO VIP VIRTUAL -->
-    <div class="vip-card">
+    <div class="vip-card" style="<?php echo crmEstiloBgCartaoPhp($cardCorPrimaria, $cardCorSecundaria, $cardBgImagem); ?>">
         <div class="card-top">
             <div class="store-badge">
                 <div class="store-logo-circle">
                     <?php if (!empty($cfg['logo_cartao'])): ?>
                         <img src="<?php echo htmlspecialchars($cfg['logo_cartao']); ?>" alt="Logo">
                     <?php else: ?>
-                        <i class="fas fa-paw"></i>
+                        <i class="<?php echo htmlspecialchars($cardIcone); ?>"></i>
                     <?php endif; ?>
                 </div>
                 <div class="store-info">
                     <h3><?php echo htmlspecialchars($loja['nome_fantasia']); ?></h3>
-                    <small><?php echo htmlspecialchars($cfg['texto_cartao']); ?></small>
+                    <small><?php echo htmlspecialchars($cardTituloTexto); ?></small>
                 </div>
             </div>
             <div class="tier-tag">
@@ -520,8 +610,9 @@ $promos = $stPromos->fetchAll(PDO::FETCH_ASSOC);
                     <span>RECOMPENSA DISPONÍVEL! Resgate no próximo atendimento.</span>
                 </div>
             <?php else: ?>
+                <?php $cardRecompensaTexto = $regraFoco ? crmFormatarTextoRecompensaPhp($regraFoco) : crmFormatarTextoRecompensaPhp($cfg); ?>
                 <div style="font-size: 0.78rem; opacity: 0.9; text-align: center; margin-top: 10px;">
-                    Faltam <strong><?php echo ($totalSelos - $selosAtuais); ?> compras</strong> para desbloquear seu desconto de <?php echo $cfg['recompensa_valor']; ?>%!
+                    Faltam <strong><?php echo ($totalSelos - $selosAtuais); ?> compras</strong> para desbloquear <?php echo htmlspecialchars($cardRecompensaTexto); ?>!
                 </div>
             <?php endif; ?>
         </div>
@@ -556,22 +647,31 @@ $promos = $stPromos->fetchAll(PDO::FETCH_ASSOC);
                 $metaRm = ($rm['condicao_tipo'] === 'quantidade_compras') ? max(1, (int)$rm['condicao_valor']) : 0;
                 $progRm = (int)($rm['progresso_atual'] ?? 0);
                 $ciclosRm = (int)($rm['ciclos_completados'] ?? 0);
+                $bgRmStyle = crmEstiloBgCartaoPhp($rm['cor_hex'] ?? '#0d9488', $rm['cor_secundaria'] ?? '#115e59', $rm['imagem_fundo'] ?? null);
+                $recRmTxt = crmFormatarTextoRecompensaPhp($rm);
             ?>
-                <div class="promo-item" style="justify-content: space-between;">
-                    <div style="flex: 1;">
-                        <h5 style="font-size: 0.9rem; color: #0f172a; margin-bottom: 2px;">
-                            <i class="<?php echo htmlspecialchars($rm['icone'] ?: 'fas fa-paw'); ?>" style="color: <?php echo htmlspecialchars($rm['cor_hex'] ?: '#0d9488'); ?>;"></i>
-                            <?php echo htmlspecialchars($rm['texto_cartao'] ?: $rm['nome_regra']); ?>
-                        </h5>
-                        <div style="font-size: 0.78rem; color: #64748b;">
-                            <?php if ($metaRm > 0): ?>
-                                Progresso: <strong><?php echo $progRm; ?> / <?php echo $metaRm; ?></strong> &bull;
-                            <?php endif; ?>
-                            Ciclos: <strong><?php echo $ciclosRm; ?></strong>
+                <div class="rule-visual-card" style="<?php echo $bgRmStyle; ?>">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
+                        <div style="flex: 1;">
+                            <h5 style="font-size: 0.94rem; color: #ffffff; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+                                <i class="<?php echo htmlspecialchars($rm['icone'] ?: 'fas fa-paw'); ?>"></i>
+                                <span><?php echo htmlspecialchars($rm['texto_cartao'] ?: $rm['nome_regra']); ?></span>
+                            </h5>
+                            <div style="font-size: 0.78rem; color: rgba(255,255,255,0.92);">
+                                <?php if ($metaRm > 0): ?>
+                                    Progresso: <strong><?php echo $progRm; ?> / <?php echo $metaRm; ?></strong> &bull;
+                                <?php endif; ?>
+                                Ciclos: <strong><?php echo $ciclosRm; ?></strong>
+                            </div>
                         </div>
-                        <div style="font-size: 0.74rem; margin-top: 2px; font-weight: 600; color: <?php echo !empty($stInfo['motivo_bloqueio']) ? '#dc2626' : '#0d9488'; ?>;">
+                        <span style="background: rgba(255,255,255,0.2); backdrop-filter: blur(6px); color: #fef08a; border: 1px solid rgba(255,255,255,0.28); padding: 3px 9px; border-radius: 14px; font-size: 0.74rem; font-weight: 700; white-space: nowrap;">
+                            <?php echo htmlspecialchars($recRmTxt); ?>
+                        </span>
+                    </div>
+                    <div style="margin-top: 8px;">
+                        <span style="display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 2px 9px; border-radius: 10px; background: <?php echo !empty($stInfo['motivo_bloqueio']) ? 'rgba(220, 38, 38, 0.85)' : 'rgba(15, 23, 42, 0.45)'; ?>; color: #ffffff;">
                             <?php echo htmlspecialchars($stInfo['motivo_bloqueio'] ?: $stInfo['status_label']); ?>
-                        </div>
+                        </span>
                     </div>
                 </div>
             <?php endforeach; ?>
