@@ -329,10 +329,15 @@ XML;
     }
 
     // ------------------------------------------------------------------------
-    // 7. VERIFICAÇÃO DE SINTAXE JS E DADOS REAIS DA VITTAPET (#255)
+    // 7. VERIFICAÇÃO DE SINTAXE JS, DARK MODE E RENDERIZAÇÃO DE sys/fiscal.php
     // ------------------------------------------------------------------------
-    echo "\n--- 7. Validacao do JS Inline de sys/fiscal.php e Dados Reais VittaPet ---\n";
+    echo "\n--- 7. Validacao do JS Inline, Dark Theme e Renderizacao de sys/fiscal.php ---\n";
     $fiscalHtml = (string)file_get_contents(__DIR__ . '/../sys/fiscal.php');
+    assertTest(
+        strpos($fiscalHtml, '--bg-card') === false && strpos($fiscalHtml, 'body.dark-mode') === false && strpos($fiscalHtml, 'html.dark-theme') !== false,
+        'CSS de sys/fiscal.php utiliza variaveis nativas (--bg-widget, --text-dark) e seletor html.dark-theme'
+    );
+
     if (preg_match('/<script>(.*?)<\/script>/s', $fiscalHtml, $mScript)) {
         $tmpJs = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'test_fiscal_inline.js';
         file_put_contents($tmpJs, $mScript[1]);
@@ -342,6 +347,34 @@ XML;
     } else {
         assertTest(false, 'Bloco <script> inline encontrado em sys/fiscal.php');
     }
+
+    // Testa renderização real de sys/fiscal.php com sessão multi-unidade (id => rotulo) sem PHP Warnings antes do DOCTYPE
+    $tmpRenderPhp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'test_render_fiscal.php';
+    $sysDirExport = var_export(realpath(__DIR__ . '/../sys'), true);
+    file_put_contents($tmpRenderPhp, "<?php\n" . <<<PHP
+session_start();
+\$_SESSION["usuario_id"] = 1;
+\$_SESSION["usuario_nome"] = "Dr. Roberto Albuquerque";
+\$_SESSION["usuario_cargo"] = "Gerente";
+\$_SESSION["instituicao_id"] = 255;
+\$_SESSION["unidades_permitidas"] = [
+    255 => "Unidade Jardins (Matriz) - São Paulo/SP",
+    256 => "Unidade Moema (Filial) - São Paulo/SP"
+];
+chdir({$sysDirExport});
+include "fiscal.php";
+PHP
+    );
+    $renderedFiscal = (string)shell_exec('C:\xampp\php\php.exe ' . escapeshellarg($tmpRenderPhp) . ' 2>&1');
+    @unlink($tmpRenderPhp);
+    assertTest(
+        strpos(ltrim($renderedFiscal), '<!DOCTYPE html>') === 0 && strpos($renderedFiscal, 'Warning:') === false && strpos($renderedFiscal, 'Undefined array key') === false,
+        'Renderizacao de sys/fiscal.php com sessao multi-unidade inicia em <!DOCTYPE html> (Standards Mode) sem nenhum PHP Warning'
+    );
+    assertTest(
+        strpos($renderedFiscal, 'Unidade #Unidade') === false && strpos($renderedFiscal, 'Unidade Jardins (Matriz)') !== false,
+        'Conformidade multi-filial exibe nomes e contagens reais das unidades sem prefixo duplicado'
+    );
 
     $vittaDocs = (int)$pdo->query("SELECT COUNT(*) FROM fiscal_documentos WHERE instituicao_id = 255")->fetchColumn();
     $vittaDfe = (int)$pdo->query("SELECT COUNT(*) FROM fiscal_dfe_entradas WHERE instituicao_id = 255")->fetchColumn();

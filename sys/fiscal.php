@@ -97,27 +97,36 @@ $impostoLiquidoMes = max(0.0, round(
 ));
 
 // 2. Conformidade por Filial / Unidade da Rede (se multi-unidade)
-$unidadesPermitidas = $_SESSION['unidades_permitidas'] ?? [$id_loja];
+$unidadesPermitidas = $_SESSION['unidades_permitidas'] ?? [$id_loja => 'Unidade Atual'];
 if (empty($unidadesPermitidas)) {
-    $unidadesPermitidas = [$id_loja];
+    $unidadesPermitidas = [$id_loja => 'Unidade Atual'];
 }
 $conformidadeUnidades = [];
-foreach ($unidadesPermitidas as $uId) {
-    $uCfg = fiscalObterConfigLoja($pdo, (int)$uId);
+foreach ($unidadesPermitidas as $uKey => $uVal) {
+    $uId = (is_int($uKey) && !is_numeric($uVal)) ? (int)$uKey : (int)$uVal;
+    if ($uId <= 0) {
+        $uId = (int)$id_loja;
+    }
+    $uCfg = fiscalObterConfigLoja($pdo, $uId);
     $stU = $pdo->prepare("SELECT nome_fantasia, nome_unidade, cnpj, matriz FROM instituicoes WHERE id = ? LIMIT 1");
-    $stU->execute([(int)$uId]);
+    $stU->execute([$uId]);
     $uInfo = $stU->fetch(PDO::FETCH_ASSOC) ?: [];
 
     $stUStat = $pdo->prepare("SELECT
         SUM(CASE WHEN status = 'autorizada' THEN 1 ELSE 0 END) AS aut,
         SUM(CASE WHEN status IN ('rejeitada','contingencia_offline','fila') THEN 1 ELSE 0 END) AS pend
         FROM fiscal_documentos WHERE instituicao_id = ?");
-    $stUStat->execute([(int)$uId]);
+    $stUStat->execute([$uId]);
     $uSt = $stUStat->fetch(PDO::FETCH_ASSOC) ?: ['aut' => 0, 'pend' => 0];
 
+    $rotuloSessao = is_string($uVal) && !is_numeric($uVal) ? $uVal : '';
+    $nomeUnidExib = !empty($uInfo['nome_unidade'])
+        ? $uInfo['nome_unidade']
+        : (!empty($uInfo['nome_fantasia']) ? $uInfo['nome_fantasia'] : ($rotuloSessao ?: "Unidade #{$uId}"));
+
     $conformidadeUnidades[] = [
-        'id'            => (int)$uId,
-        'nome'          => ($uInfo['nome_unidade'] ?: ($uInfo['nome_fantasia'] ?? "Unidade #{$uId}")),
+        'id'            => $uId,
+        'nome'          => $nomeUnidExib,
         'cnpj'          => $uCfg['cnpj'],
         'matriz'        => (int)($uInfo['matriz'] ?? 0) === 1,
         'regime'        => $uCfg['regime_tributario'],
@@ -176,14 +185,18 @@ include __DIR__ . '/includes/_sidebar.php';
         margin-bottom: 20px;
     }
     .fiscal-kpi-card {
-        background: var(--bg-card, #ffffff);
+        background: var(--bg-widget, #ffffff);
+        color: var(--text-dark, #0f172a);
         border: 1px solid var(--border-color, #e2e8f0);
         border-radius: 16px;
         padding: 18px 20px;
-        box-shadow: 0 4px 15px rgba(15, 23, 42, 0.04);
+        box-shadow: 0 4px 15px rgba(15, 23, 42, 0.06);
         display: flex;
         flex-direction: column;
         justify-content: space-between;
+    }
+    html.dark-theme .fiscal-kpi-card {
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
     }
     .fiscal-tabs-nav {
         display: flex;
@@ -194,18 +207,23 @@ include __DIR__ . '/includes/_sidebar.php';
         padding-bottom: 10px;
     }
     .fiscal-tab-btn {
-        background: var(--bg-card, #ffffff);
+        background: var(--bg-widget, #ffffff);
         color: var(--text-muted, #64748b);
         border: 1px solid var(--border-color, #cbd5e1);
         padding: 10px 16px;
         border-radius: 10px;
         font-weight: 700;
-        font-size: 0.86rem;
+        font-size: 0.85rem;
         cursor: pointer;
         display: inline-flex;
         align-items: center;
         gap: 8px;
         transition: all 0.2s;
+        font-family: inherit;
+    }
+    .fiscal-tab-btn:hover {
+        border-color: #0d9488;
+        color: var(--text-dark, #0f172a);
     }
     .fiscal-tab-btn.active {
         background: #0d9488;
@@ -232,10 +250,19 @@ include __DIR__ . '/includes/_sidebar.php';
     .f-badge.autorizada { background: #dcfce7; color: #15803d; }
     .f-badge.rejeitada { background: #fee2e2; color: #b91c1c; }
     .f-badge.contingencia_offline { background: #fef3c7; color: #b45309; }
-    .f-badge.cancelada, .f-badge.inutilizada { background: #f1f5f9; color: #475569; }
+    .f-badge.cancelada, .f-badge.inutilizada { background: #e2e8f0; color: #334155; }
     .f-badge.nfce { background: #e0f2fe; color: #0369a1; }
     .f-badge.nfe { background: #ede9fe; color: #6d28d9; }
     .f-badge.nfse { background: #fce7f3; color: #be185d; }
+
+    html.dark-theme .f-badge.autorizada { background: rgba(34, 197, 94, 0.18); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.32); }
+    html.dark-theme .f-badge.rejeitada { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+    html.dark-theme .f-badge.contingencia_offline { background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }
+    html.dark-theme .f-badge.cancelada, html.dark-theme .f-badge.inutilizada { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
+    html.dark-theme .f-badge.nfce { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.32); }
+    html.dark-theme .f-badge.nfe { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35); }
+    html.dark-theme .f-badge.nfse { background: rgba(244, 114, 182, 0.18); color: #f9a8d4; border: 1px solid rgba(244, 114, 182, 0.32); }
+
     .pendencia-row-card {
         background: #fffbeb;
         border: 1px solid #fde68a;
@@ -254,32 +281,111 @@ include __DIR__ . '/includes/_sidebar.php';
         border-color: #fecaca;
         border-left-color: #ef4444;
     }
-    body.dark-mode .pendencia-row-card {
-        background: rgba(245, 158, 11, 0.12);
-        border-color: rgba(245, 158, 11, 0.35);
+    .pendencia-alerta-msg {
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: #b91c1c;
     }
-    body.dark-mode .pendencia-row-card.rejeitada {
-        background: rgba(239, 68, 68, 0.12);
-        border-color: rgba(239, 68, 68, 0.35);
+    .pendencia-row-card.contingencia_offline .pendencia-alerta-msg {
+        color: #b45309;
     }
+    html.dark-theme .pendencia-row-card {
+        background: rgba(245, 158, 11, 0.10);
+        border-color: rgba(245, 158, 11, 0.32);
+        border-left-color: #f59e0b;
+    }
+    html.dark-theme .pendencia-row-card.rejeitada {
+        background: rgba(239, 68, 68, 0.10);
+        border-color: rgba(239, 68, 68, 0.32);
+        border-left-color: #ef4444;
+    }
+    html.dark-theme .pendencia-alerta-msg {
+        color: #fca5a5;
+    }
+    html.dark-theme .pendencia-row-card.contingencia_offline .pendencia-alerta-msg {
+        color: #fde68a;
+    }
+
     .fiscal-table {
         width: 100%;
         border-collapse: collapse;
         font-size: 0.85rem;
+        color: var(--text-dark, #0f172a);
     }
     .fiscal-table th {
         text-align: left;
-        padding: 10px 12px;
-        font-size: 0.75rem;
+        padding: 11px 12px;
+        font-size: 0.74rem;
         text-transform: uppercase;
         letter-spacing: 0.4px;
         color: var(--text-muted, #64748b);
         border-bottom: 2px solid var(--border-color, #e2e8f0);
     }
     .fiscal-table td {
-        padding: 11px 12px;
+        padding: 12px;
+        color: var(--text-dark, #0f172a);
         border-bottom: 1px solid var(--border-color, #f1f5f9);
         vertical-align: middle;
+    }
+    .fiscal-table tbody tr:hover {
+        background: rgba(148, 163, 184, 0.06);
+    }
+    .fiscal-subtext {
+        color: var(--text-muted, #64748b);
+        font-size: 0.76rem;
+    }
+    .fiscal-btn-ghost {
+        background: var(--bg-main, #f1f5f9);
+        color: var(--text-dark, #334155);
+        border: 1px solid var(--border-color, #cbd5e1);
+        padding: 7px 12px;
+        border-radius: 8px;
+        font-weight: 700;
+        font-size: 0.8rem;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none;
+        transition: all 0.18s;
+    }
+    .fiscal-btn-ghost:hover {
+        border-color: #0d9488;
+        color: #0d9488;
+    }
+    .fiscal-icon-btn {
+        background: var(--bg-main, #f1f5f9);
+        color: var(--text-dark, #334155);
+        border: 1px solid var(--border-color, #cbd5e1);
+        border-radius: 7px;
+        padding: 5px 9px;
+        cursor: pointer;
+        font-size: 0.78rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        text-decoration: none;
+        margin-right: 3px;
+        transition: all 0.15s;
+    }
+    .fiscal-icon-btn:hover {
+        border-color: #0d9488;
+        color: #0d9488;
+    }
+    .fiscal-icon-btn.print { color: #0284c7; }
+    .fiscal-icon-btn.download { color: #10b981; }
+    .fiscal-icon-btn.danger { color: #ef4444; }
+    html.dark-theme .fiscal-icon-btn.print { color: #38bdf8; }
+    html.dark-theme .fiscal-icon-btn.download { color: #34d399; }
+    html.dark-theme .fiscal-icon-btn.danger { color: #f87171; }
+    .fiscal-toolbar-filters {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+    }
+    .fiscal-toolbar-filters .select2-container {
+        width: 220px !important;
     }
 </style>
 
@@ -329,7 +435,7 @@ include __DIR__ . '/includes/_sidebar.php';
                                 <span class="f-badge rejeitada"><i class="fas fa-times-circle"></i> A1 Vencido</span>
                             <?php endif; ?>
                         </div>
-                        <div style="font-size: 1.02rem; font-weight: 800; color: var(--text-main, #0f172a); margin-bottom: 2px;">
+                        <div style="font-size: 1.02rem; font-weight: 800; color: var(--text-dark, #0f172a); margin-bottom: 2px;">
                             <?php echo htmlspecialchars($cfgFiscal['cnpj']); ?>
                         </div>
                         <div style="font-size: 0.78rem; color: var(--text-muted, #64748b);">
@@ -347,7 +453,7 @@ include __DIR__ . '/includes/_sidebar.php';
                     </div>
                     <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-color, #e2e8f0); font-size: 0.76rem; display: flex; justify-content: space-between;">
                         <span>Validade: <strong><?php echo !empty($cfgFiscal['certificado_a1_validade']) ? date('d/m/Y', strtotime($cfgFiscal['certificado_a1_validade'])) : '-'; ?></strong></span>
-                        <span style="color: <?php echo !empty($cfgFiscal['modo_contingencia_ativo']) ? '#d97706' : '#059669'; ?>; font-weight: 700;">
+                        <span style="color: <?php echo !empty($cfgFiscal['modo_contingencia_ativo']) ? '#d97706' : '#10b981'; ?>; font-weight: 700;">
                             <?php echo !empty($cfgFiscal['modo_contingencia_ativo']) ? '⚡ Contingência Offline' : '🟢 SEFAZ & Pref. Online'; ?>
                         </span>
                     </div>
@@ -360,7 +466,7 @@ include __DIR__ . '/includes/_sidebar.php';
                             <span style="font-size: 0.76rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted, #64748b);">Faturamento Fiscal (<?php echo htmlspecialchars($competencia); ?>)</span>
                             <span class="f-badge nfce"><?php echo (int)($kpi['qtd_autorizadas'] ?? 0); ?> Autorizadas</span>
                         </div>
-                        <div style="font-size: 1.35rem; font-weight: 800; color: #0d9488;">
+                        <div style="font-size: 1.35rem; font-weight: 800; color: #14b8a6;">
                             R$ <?php echo number_format((float)($kpi['faturamento_total'] ?? 0), 2, ',', '.'); ?>
                         </div>
                     </div>
@@ -377,14 +483,14 @@ include __DIR__ . '/includes/_sidebar.php';
                             <span style="font-size: 0.76rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted, #64748b);">Impostos Estimados vs Créditos</span>
                             <span class="f-badge nfe">IBS/CBS Ativo</span>
                         </div>
-                        <div style="font-size: 1.35rem; font-weight: 800; color: var(--text-main, #0f172a);">
+                        <div style="font-size: 1.35rem; font-weight: 800; color: var(--text-dark, #0f172a);">
                             R$ <?php echo number_format($impostoLiquidoMes, 2, ',', '.'); ?>
                         </div>
                     </div>
                     <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-color, #e2e8f0); font-size: 0.74rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px;">
                         <span>ISS: <strong>R$ <?php echo number_format((float)($kpi['total_iss'] ?? 0), 2, ',', '.'); ?></strong></span>
                         <span>IBS+CBS: <strong>R$ <?php echo number_format((float)($kpi['total_ibs'] ?? 0) + (float)($kpi['total_cbs'] ?? 0), 2, ',', '.'); ?></strong></span>
-                        <span style="color: #16a34a;">Créd. DFe: <strong>-R$ <?php echo number_format((float)($kpiDfe['total_creditos_dfe'] ?? 0), 2, ',', '.'); ?></strong></span>
+                        <span style="color: #10b981;">Créd. DFe: <strong>-R$ <?php echo number_format((float)($kpiDfe['total_creditos_dfe'] ?? 0), 2, ',', '.'); ?></strong></span>
                     </div>
                 </div>
 
@@ -400,8 +506,8 @@ include __DIR__ . '/includes/_sidebar.php';
                             <?php endif; ?>
                         </div>
                         <div style="font-size: 0.85rem; color: var(--text-muted, #475569);">
-                            Rejeitadas: <strong style="color: #dc2626;"><?php echo (int)($kpi['qtd_rejeitadas'] ?? 0); ?></strong> &bull;
-                            Contingência: <strong style="color: #d97706;"><?php echo (int)($kpi['qtd_contingencia'] ?? 0); ?></strong>
+                            Rejeitadas: <strong style="color: #ef4444;"><?php echo (int)($kpi['qtd_rejeitadas'] ?? 0); ?></strong> &bull;
+                            Contingência: <strong style="color: #f59e0b;"><?php echo (int)($kpi['qtd_contingencia'] ?? 0); ?></strong>
                         </div>
                     </div>
                     <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-color, #e2e8f0);">
@@ -420,10 +526,10 @@ include __DIR__ . '/includes/_sidebar.php';
                     </div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
                         <?php foreach ($conformidadeUnidades as $cu): ?>
-                            <div style="padding: 10px 14px; border-radius: 10px; border: 1px solid <?php echo $cu['id'] === $id_loja ? '#0d9488' : 'var(--border-color, #e2e8f0)'; ?>; background: <?php echo $cu['id'] === $id_loja ? 'rgba(13, 148, 136, 0.06)' : 'transparent'; ?>; display: flex; justify-content: space-between; align-items: center;">
+                            <div style="padding: 10px 14px; border-radius: 10px; border: 1px solid <?php echo $cu['id'] === $id_loja ? '#0d9488' : 'var(--border-color, #e2e8f0)'; ?>; background: <?php echo $cu['id'] === $id_loja ? 'rgba(13, 148, 136, 0.08)' : 'transparent'; ?>; display: flex; justify-content: space-between; align-items: center;">
                                 <div>
                                     <strong style="font-size: 0.86rem;"><?php echo htmlspecialchars($cu['nome']); ?></strong>
-                                    <?php if ($cu['matriz']): ?><span class="f-badge nfce" style="font-size:0.65rem;">Matriz</span><?php endif; ?>
+                                    <?php if ($cu['matriz']): ?><span class="f-badge nfce" style="font-size:0.65rem;margin-left:4px;">Matriz</span><?php endif; ?>
                                     <div style="font-size: 0.74rem; color: var(--text-muted, #64748b);">CNPJ: <?php echo htmlspecialchars($cu['cnpj']); ?></div>
                                 </div>
                                 <div style="text-align: right; font-size: 0.75rem;">
@@ -446,7 +552,7 @@ include __DIR__ . '/includes/_sidebar.php';
                     <i class="fas fa-bolt"></i> 1. Fila de Emissões & Pendências (<?php echo count($filaPendencias); ?>)
                 </button>
                 <button type="button" class="fiscal-tab-btn <?php echo $abaInicial === 'matriz' ? 'active' : ''; ?>" data-tab="matriz">
-                    <i class="fas fa-Calculator"></i><i class="fas fa-table"></i> 2. Matriz Tributária (NCM / LC 116 / IBS-CBS)
+                    <i class="fas fa-table"></i> 2. Matriz Tributária (NCM / LC 116 / IBS-CBS)
                 </button>
                 <button type="button" class="fiscal-tab-btn <?php echo $abaInicial === 'dfe' ? 'active' : ''; ?>" data-tab="dfe">
                     <i class="fas fa-truck-loading"></i> 3. Entradas DFe, XML Compra & Contas a Pagar
@@ -471,7 +577,7 @@ include __DIR__ . '/includes/_sidebar.php';
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
                         <div>
                             <h3 style="font-size: 1.05rem; margin-bottom: 2px; display: flex; align-items: center; gap: 8px;">
-                                <i class="fas fa-Exclamation-circle" style="color: #f59e0b;"></i>
+                                <i class="fas fa-exclamation-triangle" style="color: #f59e0b;"></i>
                                 Fila de Pendências & Retenção Inteligente (Sem Bloqueio de Caixa)
                             </h3>
                             <p style="font-size: 0.82rem; color: var(--text-muted, #64748b);">
@@ -486,7 +592,7 @@ include __DIR__ . '/includes/_sidebar.php';
                     </div>
 
                     <?php if (empty($filaPendencias)): ?>
-                        <div style="padding: 24px; text-align: center; background: rgba(16, 185, 129, 0.08); border: 1px dashed #10b981; border-radius: 12px; color: #047857; font-weight: 600;">
+                        <div style="padding: 24px; text-align: center; background: rgba(16, 185, 129, 0.08); border: 1px dashed #10b981; border-radius: 12px; color: #10b981; font-weight: 600;">
                             <i class="fas fa-check-circle" style="font-size: 1.4rem; margin-bottom: 6px; display: block;"></i>
                             Nenhuma nota retida na fila de pendências! Todas as emissões do PDV foram transmitidas e autorizadas.
                         </div>
@@ -499,14 +605,14 @@ include __DIR__ . '/includes/_sidebar.php';
                                         <span class="f-badge <?php echo htmlspecialchars($pend['status']); ?>">
                                             <?php echo $pend['status'] === 'rejeitada' ? ('Rejeição ' . ($pend['codigo_rejeicao'] ?: 'Schema')) : 'Contingência Offline'; ?>
                                         </span>
-                                        <strong style="font-size: 0.9rem;"><?php echo htmlspecialchars($pend['tomador_nome']); ?></strong>
-                                        <span style="font-size: 0.82rem; font-weight: 700; color: #0d9488;">R$ <?php echo number_format((float)$pend['valor_total'], 2, ',', '.'); ?></span>
+                                        <strong style="font-size: 0.9rem; color: var(--text-dark, #0f172a);"><?php echo htmlspecialchars($pend['tomador_nome']); ?></strong>
+                                        <span style="font-size: 0.84rem; font-weight: 700; color: #14b8a6;">R$ <?php echo number_format((float)$pend['valor_total'], 2, ',', '.'); ?></span>
                                         <?php if (!empty($pend['venda_id'])): ?>
-                                            <small style="color: #64748b;">(Venda PDV #<?php echo (int)$pend['venda_id']; ?>)</small>
+                                            <small class="fiscal-subtext">(Venda PDV #<?php echo (int)$pend['venda_id']; ?>)</small>
                                         <?php endif; ?>
                                     </div>
-                                    <div style="font-size: 0.84rem; font-weight: 600; color: #b91c1c;">
-                                        <i class="fas fa-lightbulb" style="color: #d97706;"></i>
+                                    <div class="pendencia-alerta-msg">
+                                        <i class="fas fa-lightbulb" style="color: #f59e0b;"></i>
                                         <?php echo htmlspecialchars($pend['alerta_amigavel'] ?: ($pend['motivo_rejeicao_tecnico'] ?: 'Aguardando retransmissão para SEFAZ/Prefeitura.')); ?>
                                     </div>
                                 </div>
@@ -527,7 +633,7 @@ include __DIR__ . '/includes/_sidebar.php';
                                             $valorSugerido = '52998224725';
                                         }
                                         ?>
-                                        <input type="text" id="input-corr-<?php echo (int)$pend['id']; ?>" value="<?php echo htmlspecialchars($valorSugerido); ?>" placeholder="<?php echo htmlspecialchars($placeholderCorr); ?>" style="padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.82rem; width: 175px;">
+                                        <input type="text" id="input-corr-<?php echo (int)$pend['id']; ?>" value="<?php echo htmlspecialchars($valorSugerido); ?>" placeholder="<?php echo htmlspecialchars($placeholderCorr); ?>" style="padding: 7px 10px; border: 1px solid var(--border-color, #cbd5e1); border-radius: 8px; font-size: 0.82rem; width: 175px;">
                                         <button type="button" onclick="corrigirERetransmitir(<?php echo (int)$pend['id']; ?>, '<?php echo htmlspecialchars($pend['campo_correcao']); ?>', <?php echo (int)($pend['entidade_correcao_id'] ?? 0); ?>)" class="btn btn-sm" style="background: #16a34a; color: #fff; border: none; padding: 8px 12px; border-radius: 8px; font-weight: 700; font-size: 0.8rem; cursor: pointer;">
                                             <i class="fas fa-magic"></i> Corrigir em 1 Clique & Autorizar
                                         </button>
@@ -537,7 +643,7 @@ include __DIR__ . '/includes/_sidebar.php';
                                         </button>
                                     <?php endif; ?>
 
-                                    <button type="button" onclick="abrirModalDetalheFiscal(<?php echo (int)$pend['id']; ?>)" class="btn btn-sm" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 7px 10px; border-radius: 8px; font-weight: 600; font-size: 0.8rem; cursor: pointer;">
+                                    <button type="button" onclick="abrirModalDetalheFiscal(<?php echo (int)$pend['id']; ?>)" class="fiscal-btn-ghost">
                                         <i class="fas fa-code"></i> XML
                                     </button>
                                 </div>
@@ -553,14 +659,14 @@ include __DIR__ . '/includes/_sidebar.php';
                             <i class="fas fa-receipt" style="color: #0d9488;"></i> Documentos Fiscais Emitidos (NFC-e / NF-e / NFS-e)
                         </h3>
 
-                        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                            <select id="filtro-fiscal-modelo" onchange="filtrarTabelaDocumentos()" style="padding: 7px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.82rem;">
+                        <div class="fiscal-toolbar-filters">
+                            <select id="filtro-fiscal-modelo" data-s2-width="220px" onchange="filtrarTabelaDocumentos()" style="padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border-color, #cbd5e1); font-size: 0.82rem;">
                                 <option value="">Todos os Modelos</option>
                                 <option value="NFCE">NFC-e (Mercadorias Varejo)</option>
                                 <option value="NFE">NF-e (B2B / E-commerce)</option>
                                 <option value="NFSE">NFS-e (Serviços Clínica/Banho)</option>
                             </select>
-                            <select id="filtro-fiscal-status" onchange="filtrarTabelaDocumentos()" style="padding: 7px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.82rem;">
+                            <select id="filtro-fiscal-status" data-s2-width="200px" onchange="filtrarTabelaDocumentos()" style="padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border-color, #cbd5e1); font-size: 0.82rem;">
                                 <option value="">Todos os Status</option>
                                 <option value="autorizada">Autorizadas</option>
                                 <option value="rejeitada">Rejeitadas</option>
@@ -568,7 +674,7 @@ include __DIR__ . '/includes/_sidebar.php';
                                 <option value="cancelada">Canceladas</option>
                                 <option value="inutilizada">Inutilizadas</option>
                             </select>
-                            <button type="button" onclick="abrirModalInutilizar()" class="btn btn-sm" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 7px 12px; border-radius: 8px; font-weight: 700; font-size: 0.8rem; cursor: pointer;">
+                            <button type="button" onclick="abrirModalInutilizar()" class="fiscal-btn-ghost">
                                 <i class="fas fa-ban"></i> Inutilizar Numeração
                             </button>
                         </div>
@@ -595,17 +701,17 @@ include __DIR__ . '/includes/_sidebar.php';
                                         <td>
                                             <span class="f-badge <?php echo strtolower($doc['modelo']); ?>"><?php echo htmlspecialchars($doc['modelo']); ?></span>
                                             <strong>#<?php echo (int)$doc['numero_nota']; ?></strong>
-                                            <small style="color:#64748b;">(Série <?php echo htmlspecialchars($doc['serie']); ?>)</small>
+                                            <small class="fiscal-subtext">(Série <?php echo htmlspecialchars($doc['serie']); ?>)</small>
                                         </td>
-                                        <td><?php echo !empty($doc['venda_id']) ? ('#' . (int)$doc['venda_id']) : '<span style="color:#94a3b8;">Avulsa</span>'; ?></td>
+                                        <td><?php echo !empty($doc['venda_id']) ? ('#' . (int)$doc['venda_id']) : '<span class="fiscal-subtext">Avulsa</span>'; ?></td>
                                         <td>
                                             <strong><?php echo htmlspecialchars($doc['tomador_nome']); ?></strong>
                                             <?php if (!empty($doc['tomador_documento'])): ?>
-                                                <div style="font-size: 0.74rem; color: #64748b;"><?php echo htmlspecialchars($doc['tomador_documento']); ?></div>
+                                                <div class="fiscal-subtext"><?php echo htmlspecialchars($doc['tomador_documento']); ?></div>
                                             <?php endif; ?>
                                         </td>
                                         <td><strong>R$ <?php echo number_format((float)$doc['valor_total'], 2, ',', '.'); ?></strong></td>
-                                        <td style="font-size: 0.76rem; color: #475569;">
+                                        <td class="fiscal-subtext">
                                             <?php if ($doc['modelo'] === 'NFSE'): ?>
                                                 ISS: R$ <?php echo number_format((float)$doc['valor_iss'], 2, ',', '.'); ?>
                                             <?php else: ?>
@@ -618,23 +724,23 @@ include __DIR__ . '/includes/_sidebar.php';
                                                 <?php echo strtoupper(str_replace('_', ' ', $doc['status'])); ?>
                                             </span>
                                             <?php if (!empty($doc['protocolo_autorizacao'])): ?>
-                                                <div style="font-size: 0.7rem; color: #64748b; font-family: monospace; margin-top: 2px;">
+                                                <div class="fiscal-subtext" style="font-family: monospace; margin-top: 2px;">
                                                     Prot: <?php echo htmlspecialchars($doc['protocolo_autorizacao']); ?>
                                                 </div>
                                             <?php endif; ?>
                                         </td>
                                         <td style="white-space: nowrap;">
-                                            <button type="button" onclick="abrirModalDetalheFiscal(<?php echo (int)$doc['id']; ?>)" title="Inspecionar Memória de Cálculo & XML" style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:0.78rem;">
+                                            <button type="button" onclick="abrirModalDetalheFiscal(<?php echo (int)$doc['id']; ?>)" title="Inspecionar Memória de Cálculo & XML" class="fiscal-icon-btn">
                                                 <i class="fas fa-eye"></i>
                                             </button>
-                                            <a href="api_fiscal.php?acao=visualizar_danfe&id=<?php echo (int)$doc['id']; ?>" target="_blank" title="Imprimir DANFE / DANFSE" style="background:#e0f2fe;color:#0369a1;border-radius:6px;padding:5px 8px;text-decoration:none;font-size:0.78rem;display:inline-block;">
+                                            <a href="api_fiscal.php?acao=visualizar_danfe&id=<?php echo (int)$doc['id']; ?>" target="_blank" title="Imprimir DANFE / DANFSE" class="fiscal-icon-btn print">
                                                 <i class="fas fa-print"></i>
                                             </a>
-                                            <a href="api_fiscal.php?acao=baixar_xml_documento&id=<?php echo (int)$doc['id']; ?>" title="Baixar XML" style="background:#ecfdf5;color:#047857;border-radius:6px;padding:5px 8px;text-decoration:none;font-size:0.78rem;display:inline-block;">
+                                            <a href="api_fiscal.php?acao=baixar_xml_documento&id=<?php echo (int)$doc['id']; ?>" title="Baixar XML" class="fiscal-icon-btn download">
                                                 <i class="fas fa-download"></i>
                                             </a>
                                             <?php if ($doc['status'] === 'autorizada'): ?>
-                                                <button type="button" onclick="cancelarNotaFiscal(<?php echo (int)$doc['id']; ?>, '<?php echo htmlspecialchars($doc['modelo'] . ' #' . $doc['numero_nota']); ?>')" title="Cancelar Nota Fiscal" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:0.78rem;">
+                                                <button type="button" onclick="cancelarNotaFiscal(<?php echo (int)$doc['id']; ?>, '<?php echo htmlspecialchars($doc['modelo'] . ' #' . $doc['numero_nota']); ?>')" title="Cancelar Nota Fiscal" class="fiscal-icon-btn danger">
                                                     <i class="fas fa-times"></i>
                                                 </button>
                                             <?php endif; ?>
@@ -710,10 +816,10 @@ include __DIR__ . '/includes/_sidebar.php';
                                             CBS: <?php echo number_format((float)$rm['aliquota_cbs'], 2, ',', '.'); ?>%
                                         </td>
                                         <td style="white-space: nowrap;">
-                                            <button type="button" onclick='abrirModalRegraMatriz(<?php echo htmlspecialchars(json_encode($rm), ENT_QUOTES, "UTF-8"); ?>)' style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:0.78rem;">
+                                            <button type="button" onclick='abrirModalRegraMatriz(<?php echo htmlspecialchars(json_encode($rm), ENT_QUOTES, "UTF-8"); ?>)' class="fiscal-icon-btn">
                                                 <i class="fas fa-edit"></i>
                                             </button>
-                                            <button type="button" onclick="excluirRegraMatriz(<?php echo (int)$rm['id']; ?>)" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:0.78rem;">
+                                            <button type="button" onclick="excluirRegraMatriz(<?php echo (int)$rm['id']; ?>)" class="fiscal-icon-btn danger">
                                                 <i class="fas fa-trash"></i>
                                             </button>
                                         </td>
@@ -775,7 +881,7 @@ include __DIR__ . '/includes/_sidebar.php';
                                 Converte automaticamente fardos ou caixas fechadas (ex: <code>1 FD = 12 UN</code>) em unidades fracionadas no estoque, registra créditos tributários e alimenta o Contas a Pagar.
                             </p>
                         </div>
-                        <button type="button" onclick="preencherXmlExemploFornecedor()" class="btn btn-sm" style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 7px 12px; border-radius: 8px; font-weight: 700; font-size: 0.8rem; cursor: pointer;">
+                        <button type="button" onclick="preencherXmlExemploFornecedor()" class="fiscal-btn-ghost">
                             <i class="fas fa-magic"></i> Carregar XML Exemplo (Distribuidora Pet)
                         </button>
                     </div>
@@ -847,7 +953,7 @@ include __DIR__ . '/includes/_sidebar.php';
                                             +R$ <?php echo number_format((float)$dfe['credito_icms'] + (float)$dfe['credito_pis_cofins'] + (float)$dfe['credito_ibs_cbs'], 2, ',', '.'); ?>
                                         </td>
                                         <td>
-                                            <select onchange="manifestarNotaDfe(<?php echo (int)$dfe['id']; ?>, this.value)" style="padding: 5px 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.78rem; font-weight: 600;">
+                                            <select data-s2-width="195px" onchange="manifestarNotaDfe(<?php echo (int)$dfe['id']; ?>, this.value)" style="padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-color, #cbd5e1); font-size: 0.78rem; font-weight: 600;">
                                                 <option value="sem_manifestacao" <?php echo $dfe['status_manifestacao'] === 'sem_manifestacao' ? 'selected' : ''; ?>>⏳ Sem Manifestação</option>
                                                 <option value="ciencia_operacao" <?php echo $dfe['status_manifestacao'] === 'ciencia_operacao' ? 'selected' : ''; ?>>👁️ Ciência da Operação</option>
                                                 <option value="confirmada" <?php echo $dfe['status_manifestacao'] === 'confirmada' ? 'selected' : ''; ?>>✅ Operação Confirmada</option>
@@ -955,16 +1061,16 @@ include __DIR__ . '/includes/_sidebar.php';
                     </div>
 
                     <?php if (empty($validacaoPreSped['inconsistencias']) && empty($validacaoPreSped['avisos'])): ?>
-                        <div style="padding: 16px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; color: #047857; font-weight: 600;">
+                        <div style="padding: 16px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 10px; color: #10b981; font-weight: 600;">
                             ✅ Nenhuma inconsistência pré-SPED encontrada na competência <?php echo htmlspecialchars($competencia); ?>. Escrituração pronta para fechamento!
                         </div>
                     <?php else: ?>
                         <?php foreach (array_merge($validacaoPreSped['inconsistencias'], $validacaoPreSped['avisos']) as $itemSped): ?>
-                            <div style="padding: 12px 14px; border-radius: 10px; margin-bottom: 8px; background: <?php echo $itemSped['severidade'] === 'critica' ? '#fef2f2' : '#fffbeb'; ?>; border: 1px solid <?php echo $itemSped['severidade'] === 'critica' ? '#fecaca' : '#fde68a'; ?>;">
-                                <div style="font-weight: 700; font-size: 0.86rem; color: <?php echo $itemSped['severidade'] === 'critica' ? '#b91c1c' : '#b45309'; ?>;">
+                            <div class="pendencia-row-card <?php echo $itemSped['severidade'] === 'critica' ? 'rejeitada' : 'contingencia_offline'; ?>" style="display:block;">
+                                <div class="pendencia-alerta-msg" style="font-weight: 700; font-size: 0.86rem;">
                                     [<?php echo htmlspecialchars($itemSped['codigo']); ?>] <?php echo htmlspecialchars($itemSped['titulo']); ?>
                                 </div>
-                                <div style="font-size: 0.78rem; color: #475569; margin-top: 2px;">
+                                <div class="fiscal-subtext" style="margin-top: 3px;">
                                     Recomendação: <?php echo htmlspecialchars($itemSped['acao']); ?>
                                 </div>
                             </div>
@@ -1122,10 +1228,10 @@ include __DIR__ . '/includes/_sidebar.php';
 
 <!-- MODAL: INSPEÇÃO DE DOCUMENTO FISCAL & XML -->
 <div class="modal-overlay" id="modal-detalhe-fiscal" style="display: none; align-items: center; justify-content: center; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.75); z-index: 9999;">
-    <div class="modal-content" style="background: #ffffff; color: #0f172a; border-radius: 16px; width: 95%; max-width: 760px; max-height: 88vh; overflow-y: auto; padding: 22px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 14px;">
+    <div class="modal-content" style="background: var(--bg-widget, #ffffff); color: var(--text-dark, #0f172a); border: 1px solid var(--border-color, #e2e8f0); border-radius: 16px; width: 95%; max-width: 760px; max-height: 88vh; overflow-y: auto; padding: 22px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color, #e2e8f0); padding-bottom: 10px; margin-bottom: 14px;">
             <h3 id="modal-det-titulo" style="margin: 0; font-size: 1.05rem;">Detalhes do Documento Fiscal</h3>
-            <button type="button" onclick="document.getElementById('modal-detalhe-fiscal').style.display='none'" style="background:none;border:none;font-size:1.4rem;cursor:pointer;">&times;</button>
+            <button type="button" onclick="document.getElementById('modal-detalhe-fiscal').style.display='none'" style="background:none;border:none;color:var(--text-muted);font-size:1.4rem;cursor:pointer;">&times;</button>
         </div>
         <div id="modal-det-corpo" style="font-size: 0.84rem;"></div>
     </div>
@@ -1133,10 +1239,10 @@ include __DIR__ . '/includes/_sidebar.php';
 
 <!-- MODAL: NOVA / EDITAR REGRA DA MATRIZ TRIBUTÁRIA -->
 <div class="modal-overlay" id="modal-regra-matriz" style="display: none; align-items: center; justify-content: center; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.75); z-index: 9999;">
-    <div class="modal-content" style="background: #ffffff; color: #0f172a; border-radius: 16px; width: 95%; max-width: 620px; padding: 22px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 14px;">
+    <div class="modal-content" style="background: var(--bg-widget, #ffffff); color: var(--text-dark, #0f172a); border: 1px solid var(--border-color, #e2e8f0); border-radius: 16px; width: 95%; max-width: 620px; padding: 22px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color, #e2e8f0); padding-bottom: 10px; margin-bottom: 14px;">
             <h3 id="modal-matriz-titulo" style="margin: 0; font-size: 1.05rem;">Regra da Matriz Tributária</h3>
-            <button type="button" onclick="document.getElementById('modal-regra-matriz').style.display='none'" style="background:none;border:none;font-size:1.4rem;cursor:pointer;">&times;</button>
+            <button type="button" onclick="document.getElementById('modal-regra-matriz').style.display='none'" style="background:none;border:none;color:var(--text-muted);font-size:1.4rem;cursor:pointer;">&times;</button>
         </div>
         <form id="form-regra-matriz">
             <input type="hidden" name="acao" value="salvar_regra_matriz">
@@ -1330,11 +1436,11 @@ function abrirModalDetalheFiscal(docId) {
 
         let rowsHtml = itens.map(it => `
             <tr>
-                <td style="padding:6px;border-bottom:1px solid #e2e8f0;">${it.descricao}</td>
-                <td style="padding:6px;border-bottom:1px solid #e2e8f0;"><code>${it.ncm || it.codigo_servico_lc116 || '-'}</code></td>
-                <td style="padding:6px;border-bottom:1px solid #e2e8f0;"><code>${it.cfop} / ${it.csosn_cst}</code></td>
-                <td style="padding:6px;border-bottom:1px solid #e2e8f0;">R$ ${parseFloat(it.valor_total).toFixed(2).replace('.', ',')}</td>
-                <td style="padding:6px;border-bottom:1px solid #e2e8f0;">R$ ${(parseFloat(it.valor_ibs) + parseFloat(it.valor_cbs)).toFixed(2).replace('.', ',')}</td>
+                <td>${it.descricao}</td>
+                <td><code>${it.ncm || it.codigo_servico_lc116 || '-'}</code></td>
+                <td><code>${it.cfop} / ${it.csosn_cst}</code></td>
+                <td>R$ ${parseFloat(it.valor_total).toFixed(2).replace('.', ',')}</td>
+                <td>R$ ${(parseFloat(it.valor_ibs) + parseFloat(it.valor_cbs)).toFixed(2).replace('.', ',')}</td>
             </tr>
         `).join('');
 
@@ -1345,14 +1451,14 @@ function abrirModalDetalheFiscal(docId) {
                 <strong>Protocolo:</strong> <code>${d.protocolo_autorizacao || 'Pendente'}</code> &bull;
                 <strong>Tomador:</strong> ${d.tomador_nome} (${d.tomador_documento || 'Não identificado'})
             </div>
-            <table style="width:100%;border-collapse:collapse;font-size:0.8rem;margin-bottom:12px;">
+            <table class="fiscal-table" style="margin-bottom:12px;">
                 <thead>
-                    <tr style="background:#f8fafc;text-align:left;">
-                        <th style="padding:6px;">Item</th>
-                        <th style="padding:6px;">NCM / LC 116</th>
-                        <th style="padding:6px;">CFOP / CSOSN</th>
-                        <th style="padding:6px;">Total</th>
-                        <th style="padding:6px;">IBS+CBS</th>
+                    <tr>
+                        <th>Item</th>
+                        <th>NCM / LC 116</th>
+                        <th>CFOP / CSOSN</th>
+                        <th>Total</th>
+                        <th>IBS+CBS</th>
                     </tr>
                 </thead>
                 <tbody>${rowsHtml}</tbody>
@@ -1550,3 +1656,4 @@ if (formCfgFiscal) {
 </script>
 
 <?php include __DIR__ . '/includes/_footer.php'; ?>
+
