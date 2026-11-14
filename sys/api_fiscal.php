@@ -37,13 +37,22 @@ if ($idLoja <= 0 && $usuarioCargo === 'Admin') {
     }
 }
 
+$rawInput = file_get_contents('php://input');
+$jsonInput = json_decode($rawInput, true);
+$params = is_array($jsonInput) ? array_merge($_GET, $_POST, $jsonInput) : array_merge($_GET, $_POST);
+$acao = trim((string)($params['acao'] ?? ''));
+
+// Ações de impressão e DANFE acionadas pelo PDV (Caixa) são liberadas para qualquer operador autenticado da loja
+$acoesPermitidasPdv = ['imprimir_direto_nota', 'visualizar_danfe', 'listar_impressoras', 'salvar_impressora_pdv', 'baixar_xml_documento'];
+
 // Verifica RBAC do Módulo Fiscal
-$temAcessoFiscal = in_array($usuarioCargo, ['Gerente', 'Admin', 'Contador'], true);
+$temAcessoFiscal = in_array($usuarioCargo, ['Gerente', 'Admin', 'Contador'], true)
+    || in_array($acao, $acoesPermitidasPdv, true);
 if (!$temAcessoFiscal && $usuarioId > 0) {
     $stP = $pdo->prepare("SELECT permissoes FROM usuarios WHERE id = ? LIMIT 1");
     $stP->execute([$usuarioId]);
     $perms = json_decode((string)$stP->fetchColumn(), true) ?: [];
-    $temAcessoFiscal = !empty($perms['fiscal']);
+    $temAcessoFiscal = !empty($perms['fiscal']) || !empty($perms['financeiro']);
 }
 
 if (!$temAcessoFiscal || $idLoja <= 0) {
@@ -59,13 +68,71 @@ $usuarioCtx = [
     'cargo' => $usuarioCargo,
 ];
 
-$rawInput = file_get_contents('php://input');
-$jsonInput = json_decode($rawInput, true);
-$params = is_array($jsonInput) ? array_merge($_GET, $_POST, $jsonInput) : array_merge($_GET, $_POST);
-$acao = trim((string)($params['acao'] ?? ''));
-
 try {
     fiscalGarantirSchemaInicializado($pdo);
+
+    // ════════════════════════════════════════════════════════════════════
+    // 0. IMPRESSÃO DIRETA NA IMPRESSORA TÉRMICA CONFIGURADA (PDV / COCKPIT)
+    // ════════════════════════════════════════════════════════════════════
+    if ($acao === 'imprimir_direto_nota') {
+        $vendaId = (int)($params['venda_id'] ?? 0);
+        $docId   = (int)($params['documento_id'] ?? ($params['id'] ?? 0));
+        $resPrint = fiscalImprimirDiretoTermica($pdo, $idLoja, $vendaId, $docId, $usuarioCtx);
+        ob_clean();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($resPrint);
+        exit;
+    }
+
+    if ($acao === 'listar_impressoras') {
+        $cfg = fiscalObterConfigLoja($pdo, $idLoja);
+        ob_clean();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'success'     => true,
+            'impressoras' => fiscalListarImpressorasSistema(),
+            'atual'       => [
+                'impressora_nome'       => $cfg['impressora_nome'] ?? 'EPSON TM-T20X Receipt (Térmica 80mm)',
+                'impressora_caminho'    => $cfg['impressora_caminho'] ?? '\\\\localhost\\EPSON_TMT20X',
+                'impressora_largura_mm' => (int)($cfg['impressora_largura_mm'] ?? 80),
+                'impressora_auto_venda' => (int)($cfg['impressora_auto_venda'] ?? 0),
+            ],
+        ]);
+        exit;
+    }
+
+    if ($acao === 'salvar_impressora_pdv') {
+        $cfgAtual = fiscalObterConfigLoja($pdo, $idLoja);
+        $impNome = trim((string)($params['impressora_nome'] ?? ($cfgAtual['impressora_nome'] ?? 'EPSON TM-T20X Receipt (Térmica 80mm)')));
+        $impCaminho = trim((string)($params['impressora_caminho'] ?? ($cfgAtual['impressora_caminho'] ?? '\\\\localhost\\EPSON_TMT20X')));
+        $impLargura = (int)($params['impressora_largura_mm'] ?? 80);
+        if (!in_array($impLargura, [58, 80], true)) {
+            $impLargura = 80;
+        }
+        $impAuto = !empty($params['impressora_auto_venda']) ? 1 : 0;
+
+        $pdo->prepare("UPDATE fiscal_config SET impressora_nome = ?, impressora_caminho = ?, impressora_largura_mm = ?, impressora_auto_venda = ? WHERE instituicao_id = ?")
+            ->execute([$impNome, $impCaminho, $impLargura, $impAuto, $idLoja]);
+
+        fiscalRegistrarAuditoria($pdo, $idLoja, 'CONFIG_IMPRESSORA_PDV', 'fiscal_config', (int)$cfgAtual['id'], [
+            'impressora_nome'       => $impNome,
+            'impressora_caminho'    => $impCaminho,
+            'impressora_largura_mm' => $impLargura,
+            'impressora_auto_venda' => $impAuto,
+        ], $usuarioCtx);
+
+        ob_clean();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'success'               => true,
+            'message'               => "Impressora '{$impNome}' ({$impLargura}mm) configurada com sucesso para o PDV!",
+            'impressora_nome'       => $impNome,
+            'impressora_caminho'    => $impCaminho,
+            'impressora_largura_mm' => $impLargura,
+            'impressora_auto_venda' => $impAuto,
+        ]);
+        exit;
+    }
 
     // ════════════════════════════════════════════════════════════════════
     // 1. DOWNLOAD DIRETO DE XML INDIVIDUAL
@@ -480,6 +547,13 @@ try {
         $emitirAutoPdv = isset($params['emitir_automatico_pdv']) ? ((int)!empty($params['emitir_automatico_pdv'])) : 1;
         $certValidade = !empty($params['certificado_a1_validade']) ? $params['certificado_a1_validade'] : $cfgAtual['certificado_a1_validade'];
         $certTitular = trim((string)($params['certificado_a1_titular'] ?? ($cfgAtual['certificado_a1_titular'] ?: $razaoSocial)));
+        $impNome = trim((string)($params['impressora_nome'] ?? ($cfgAtual['impressora_nome'] ?? 'EPSON TM-T20X Receipt (Térmica 80mm)')));
+        $impCaminho = trim((string)($params['impressora_caminho'] ?? ($cfgAtual['impressora_caminho'] ?? '\\\\localhost\\EPSON_TMT20X')));
+        $impLargura = (int)($params['impressora_largura_mm'] ?? ($cfgAtual['impressora_largura_mm'] ?? 80));
+        if (!in_array($impLargura, [58, 80], true)) {
+            $impLargura = 80;
+        }
+        $impAutoVenda = isset($params['impressora_auto_venda']) ? ((int)!empty($params['impressora_auto_venda'])) : (int)($cfgAtual['impressora_auto_venda'] ?? 0);
 
         // Se enviou novo arquivo .pfx/.p12 de Certificado A1
         if (isset($_FILES['certificado_pfx']) && $_FILES['certificado_pfx']['error'] === UPLOAD_ERR_OK) {
@@ -493,7 +567,8 @@ try {
             serie_nfce = ?, serie_nfe = ?, serie_nfse = ?, csc_id = ?, csc_token = ?,
             aliquota_simples_das = ?, aliquota_ibs_padrao = ?, aliquota_cbs_padrao = ?,
             modo_contingencia_ativo = ?, emitir_automatico_pdv = ?,
-            certificado_a1_titular = ?, certificado_a1_validade = ?, certificado_a1_status = 'valido'
+            certificado_a1_titular = ?, certificado_a1_validade = ?, certificado_a1_status = 'valido',
+            impressora_nome = ?, impressora_caminho = ?, impressora_largura_mm = ?, impressora_auto_venda = ?
             WHERE instituicao_id = ?")
             ->execute([
                 $razaoSocial, $cnpj, $ie, $im, $uf,
@@ -502,6 +577,7 @@ try {
                 $aliqDas, $aliqIbs, $aliqCbs,
                 $modoContingencia, $emitirAutoPdv,
                 $certTitular, $certValidade,
+                $impNome, $impCaminho, $impLargura, $impAutoVenda,
                 $idLoja,
             ]);
 

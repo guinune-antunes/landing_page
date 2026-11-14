@@ -180,6 +180,17 @@ $clientes = $stmt_clientes->fetchAll();
         </div>
         
         <div class="modal-body">
+            <?php if (!empty($_GET['novo_cliente_pdv'])): ?>
+                <div id="banner-retorno-pdv" style="background: rgba(13, 148, 136, 0.12); border: 1.5px solid #0d9488; color: var(--text-dark, #0f172a); padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                    <div style="font-size: 0.86rem; font-weight: 600;">
+                        <i class="fas fa-shopping-cart" style="color: #0d9488;"></i>
+                        <strong>Cadastro iniciado pelo PDV:</strong> Ao clicar em <em>Salvar Cliente</em>, você voltará automaticamente para o Caixa com os produtos escaneados e este cliente selecionado!
+                    </div>
+                    <a href="vendas.php?restaurar_carrinho=1&nao_identificado=1" class="btn btn-secondary" style="padding: 6px 12px; font-size: 0.8rem; text-decoration: none;">
+                        <i class="fas fa-arrow-left"></i> Voltar ao PDV sem Cadastrar
+                    </a>
+                </div>
+            <?php endif; ?>
             
             <form id="client-form" class="client-form-grid">
                 <h3 class="form-section-title">Dados do Tutor</h3>

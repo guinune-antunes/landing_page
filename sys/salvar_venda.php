@@ -204,49 +204,102 @@ try {
     $opcoesCrm['participar_fidelidade'] = $participar_fidelidade;
     $execResult = crmExecutarBeneficiosVenda($pdo, $id_loja, $id_loja_fid, $venda_id, $cliente_id, $eval, $operador, $opcoesCrm);
 
-    $fidelidadeInfo = ['participou' => false];
-    if ($participar_fidelidade && $cliente_id && !empty($execResult['participou'])) {
-        $proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? "https" : "http";
-        $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-        $cartao_url = "{$proto}://{$host}/landing_page/sys/cartao_cliente.php?cliente_id={$cliente_id}&loja_id={$id_loja_fid}";
+    // 8. Desmembramento Fiscal Automático (Mercadorias -> NFC-e/NF-e | Serviços -> NFS-e) sem bloquear o caixa
+    $fiscalResumo = ['emitido' => false, 'documentos' => [], 'tem_pendencia' => false];
+    try {
+        $opcoesFiscal = isset($data['opcoes_fiscal']) && is_array($data['opcoes_fiscal']) ? $data['opcoes_fiscal'] : [];
+        $fiscalResumo = fiscalProcessarEmissaoVendaPdv($pdo, $id_loja, $venda_id, $cliente_id, $itensNorm, $eval, $opcoesFiscal);
+    } catch (Throwable $eFiscal) {
+        $fiscalResumo = [
+            'emitido'       => false,
+            'documentos'    => [],
+            'tem_pendencia' => true,
+            'aviso_fila'    => 'Venda concluída! A emissão fiscal ficou retida para processamento no Cockpit Fiscal.',
+        ];
+    }
 
-        $stLojaInfo = $pdo->prepare("SELECT nome_fantasia FROM instituicoes WHERE id = ?");
-        $stLojaInfo->execute([$id_loja]);
-        $nomeLoja = $stLojaInfo->fetchColumn() ?: 'Pet Shop & Veterinária';
+    // 9. Monta mensagem unificada de WhatsApp (Nota Fiscal Eletrônica + Comprovante + Cartão Fidelidade VIP se houver)
+    $proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? "https" : "http";
+    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+    $baseSysUrl = "{$proto}://{$host}/landing_page/sys";
 
+    $stLojaInfo = $pdo->prepare("SELECT nome_fantasia FROM instituicoes WHERE id = ?");
+    $stLojaInfo->execute([$id_loja]);
+    $nomeLoja = $stLojaInfo->fetchColumn() ?: 'Pet Shop & Veterinária';
+
+    $cfgFiscalLoja = fiscalObterConfigLoja($pdo, $id_loja);
+    $cnpjLoja = $cfgFiscalLoja['cnpj'] ?? '';
+
+    $nomeCliente = !empty($cliente_nome_input) ? $cliente_nome_input : 'Cliente';
+    $telefoneEnvio = $cliente_whatsapp;
+    if ($cliente_id) {
         $stCliInfo = $pdo->prepare("SELECT nome_completo, telefone FROM clientes WHERE id = ?");
         $stCliInfo->execute([$cliente_id]);
         $cliRow = $stCliInfo->fetch(PDO::FETCH_ASSOC);
-        $nomeCliente = $cliRow['nome_completo'] ?? 'Cliente';
-        $telefoneEnvio = !empty($cliente_whatsapp) ? $cliente_whatsapp : ($cliRow['telefone'] ?? '');
-
-        $itensTexto = "";
-        foreach ($itensNorm as $it) {
-            $sub = number_format($it['subtotal'], 2, ',', '.');
-            $itensTexto .= "• {$it['qtd']}x {$it['nome']} - R$ {$sub}\n";
+        if ($cliRow) {
+            $nomeCliente = $cliRow['nome_completo'] ?: $nomeCliente;
+            if (empty($telefoneEnvio)) {
+                $telefoneEnvio = $cliRow['telefone'] ?? '';
+            }
         }
+    }
 
-        $dataHora = date('d/m/Y H:i');
-        $totalFormatado = number_format($valor_total, 2, ',', '.');
-        $formaPagto = $data['forma_pagamento'] ?? 'Balcão';
+    $itensTexto = "";
+    foreach ($itensNorm as $it) {
+        $sub = number_format($it['subtotal'], 2, ',', '.');
+        $itensTexto .= "• {$it['qtd']}x {$it['nome']} - R$ {$sub}\n";
+    }
+
+    $dataHora = date('d/m/Y H:i');
+    $totalFormatado = number_format($valor_total, 2, ',', '.');
+    $formaPagto = $data['forma_pagamento'] ?? 'Balcão';
+
+    $msg = "🐾 *{$nomeLoja}*" . ($cnpjLoja ? " (CNPJ: {$cnpjLoja})" : "") . " 🐾\n";
+    $msg .= "Olá" . ($nomeCliente !== 'Cliente' ? ", *{$nomeCliente}*" : "") . "! Segue sua Nota Fiscal e comprovante da compra:\n\n";
+    $msg .= "🧾 *RESUMO DA COMPRA* (Venda #{$venda_id})\n";
+    $msg .= "📅 *Data:* {$dataHora} | 💳 *Pagto:* {$formaPagto}\n";
+    $msg .= "----------------------------------------\n";
+    $msg .= $itensTexto;
+    $msg .= "----------------------------------------\n";
+    if ($desconto_total > 0) {
+        $descFmt = number_format($desconto_total, 2, ',', '.');
+        $msg .= "🏷️ *Descontos Aplicados:* -R$ {$descFmt}\n";
+    }
+    $msg .= "💰 *TOTAL PAGO: R$ {$totalFormatado}*\n";
+
+    // Bloco dos Documentos Fiscais Emitidos (NFC-e / NF-e / NFS-e)
+    $linksDanfe = [];
+    if (!empty($fiscalResumo['documentos']) && is_array($fiscalResumo['documentos'])) {
+        $msg .= "\n🏛️ *NOTA FISCAL ELETRÔNICA EMITIDA:*\n";
+        foreach ($fiscalResumo['documentos'] as $docF) {
+            $docIdF = (int)($docF['id'] ?? 0);
+            $modF = $docF['modelo'] ?? 'NFCE';
+            $numF = $docF['numero_nota'] ?? '';
+            $serF = $docF['serie'] ?? '1';
+            $chaveF = $docF['chave_acesso'] ?? ($docF['codigo_verificacao'] ?? '');
+            $danfeUrl = "{$baseSysUrl}/api_fiscal.php?acao=visualizar_danfe&id={$docIdF}";
+            $linksDanfe[] = [
+                'id'     => $docIdF,
+                'modelo' => $modF,
+                'numero' => $numF,
+                'url'    => $danfeUrl,
+            ];
+            $msg .= "• *{$modF} Nº {$numF}* (Série {$serF})\n";
+            if (!empty($chaveF)) {
+                $msg .= "  🔑 Chave/Cód: `{$chaveF}`\n";
+            }
+            $msg .= "  📄 Abrir DANFE/Nota: {$danfeUrl}\n";
+        }
+    }
+
+    $fidelidadeInfo = ['participou' => false];
+    if ($participar_fidelidade && $cliente_id && !empty($execResult['participou'])) {
+        $cartao_url = "{$baseSysUrl}/cartao_cliente.php?cliente_id={$cliente_id}&loja_id={$id_loja_fid}";
         $selosAtuais = (int)$execResult['selos_atuais'];
         $metaSelos = (int)$execResult['meta_selos'];
         $recompensaDesbloqueada = !empty($execResult['recompensa_desbloqueada']);
 
-        $msg = "🐾 *{$nomeLoja}* 🐾\n";
-        $msg .= "Olá, *{$nomeCliente}*! Obrigado por sua compra!\n\n";
-        $msg .= "🧾 *COMPROVANTE DE PAGAMENTO* (Venda #{$venda_id})\n";
-        $msg .= "📅 *Data:* {$dataHora}\n";
-        $msg .= "💳 *Forma de Pagamento:* {$formaPagto}\n";
-        $msg .= "----------------------------------------\n";
-        $msg .= $itensTexto;
-        $msg .= "----------------------------------------\n";
-        if ($desconto_total > 0) {
-            $descFmt = number_format($desconto_total, 2, ',', '.');
-            $msg .= "🏷️ *Descontos Aplicados:* -R$ {$descFmt}\n";
-        }
-        $msg .= "💰 *TOTAL PAGO: R$ {$totalFormatado}*\n\n";
-        $msg .= "⭐ *SEU CARTÃO FIDELIDADE PET VIP* ⭐\n";
+        $msg .= "\n⭐ *SEU CARTÃO FIDELIDADE PET VIP* ⭐\n";
         $msg .= "📊 *Progresso Base:* {$selosAtuais} de {$metaSelos} selos\n";
         if ((float)$eval['cashback_gerado'] > 0) {
             $cbFmt = number_format((float)$eval['cashback_gerado'], 2, ',', '.');
@@ -265,8 +318,7 @@ try {
         }
 
         $msg .= "\n📲 *Acesse seu cartão virtual em tempo real pelo link:*\n";
-        $msg .= "👉 {$cartao_url}\n\n";
-        $msg .= "Agradecemos o carinho e a confiança! 🐶🐱✨";
+        $msg .= "👉 {$cartao_url}\n";
 
         $cleanPhone = preg_replace('/\D/', '', $telefoneEnvio);
         if (!empty($cleanPhone) && strlen($cleanPhone) <= 11 && substr($cleanPhone, 0, 2) !== '55') {
@@ -295,18 +347,32 @@ try {
         ];
     }
 
-    // 8. Desmembramento Fiscal Automático (Mercadorias -> NFC-e/NF-e | Serviços -> NFS-e) sem bloquear o caixa
-    $fiscalResumo = ['emitido' => false, 'documentos' => [], 'tem_pendencia' => false];
-    try {
-        $opcoesFiscal = isset($data['opcoes_fiscal']) && is_array($data['opcoes_fiscal']) ? $data['opcoes_fiscal'] : [];
-        $fiscalResumo = fiscalProcessarEmissaoVendaPdv($pdo, $id_loja, $venda_id, $cliente_id, $itensNorm, $eval, $opcoesFiscal);
-    } catch (Throwable $eFiscal) {
-        $fiscalResumo = [
-            'emitido'       => false,
-            'documentos'    => [],
-            'tem_pendencia' => true,
-            'aviso_fila'    => 'Venda concluída! A emissão fiscal ficou retida para processamento no Cockpit Fiscal.',
-        ];
+    $msg .= "\nAgradecemos a preferência! 🐶🐱✨";
+    $cleanPhoneGeral = preg_replace('/\D/', '', $telefoneEnvio);
+    if (!empty($cleanPhoneGeral) && strlen($cleanPhoneGeral) <= 11 && substr($cleanPhoneGeral, 0, 2) !== '55') {
+        $cleanPhoneGeral = '55' . $cleanPhoneGeral;
+    }
+    $whatsappUrlNota = !empty($cleanPhoneGeral)
+        ? "https://api.whatsapp.com/send?phone={$cleanPhoneGeral}&text=" . rawurlencode($msg)
+        : "";
+
+    $fiscalResumo['whatsapp_texto'] = $msg;
+    $fiscalResumo['whatsapp_url'] = $whatsappUrlNota;
+    $fiscalResumo['cliente_telefone'] = $telefoneEnvio;
+    $fiscalResumo['cliente_nome'] = $nomeCliente;
+    $fiscalResumo['links_danfe'] = $linksDanfe;
+    $fiscalResumo['impressora'] = [
+        'nome'       => $cfgFiscalLoja['impressora_nome'] ?? 'EPSON TM-T20X Receipt (Térmica 80mm)',
+        'caminho'    => $cfgFiscalLoja['impressora_caminho'] ?? '\\\\localhost\\EPSON_TMT20X',
+        'largura_mm' => (int)($cfgFiscalLoja['impressora_largura_mm'] ?? 80),
+        'auto_venda' => (int)($cfgFiscalLoja['impressora_auto_venda'] ?? 0),
+    ];
+
+    // Se a impressora estiver configurada para imprimir automaticamente ao fechar a venda, envia para o Spooler
+    if (!empty($cfgFiscalLoja['impressora_auto_venda'])) {
+        try {
+            $fiscalResumo['impressao_automatica'] = fiscalImprimirDiretoTermica($pdo, $id_loja, $venda_id, 0);
+        } catch (Throwable $ePrint) {}
     }
 
     $pdo->commit();

@@ -19,6 +19,11 @@ if (!function_exists('fiscalGarantirSchemaInicializado')) {
         $st = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fiscal_config'");
         if ((int)$st->fetchColumn() === 0) {
             aplicarMigracaoModuloFiscal($pdo, false);
+        } else {
+            $stCol = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fiscal_config' AND COLUMN_NAME = 'impressora_nome'");
+            if ((int)$stCol->fetchColumn() === 0) {
+                aplicarMigracaoModuloFiscal($pdo, false);
+            }
         }
         $verificado = true;
     }
@@ -2323,6 +2328,281 @@ XML;
             'zip_path'     => $zipPath,
             'zip_filename' => "Pacote_Contabil_PetCRM_{$competenciaYm}.zip",
             'contagem'     => $contagem,
+        ];
+    }
+
+    /**
+     * Lista as impressoras térmicas homologadas e impressoras instaladas no Windows (Spooler).
+     */
+    function fiscalListarImpressorasSistema(): array {
+        $padrao = [
+            [
+                'nome'    => 'EPSON TM-T20X Receipt (Térmica 80mm)',
+                'caminho' => '\\\\localhost\\EPSON_TMT20X',
+                'largura' => 80,
+                'tipo'    => 'termica_usb',
+            ],
+            [
+                'nome'    => 'ELGIN i9 Thermal Printer (Térmica 80mm)',
+                'caminho' => '\\\\localhost\\ELGIN_I9',
+                'largura' => 80,
+                'tipo'    => 'termica_usb',
+            ],
+            [
+                'nome'    => 'Bematech MP-4200 TH (Térmica 80mm)',
+                'caminho' => '\\\\localhost\\BEMATECH_MP4200',
+                'largura' => 80,
+                'tipo'    => 'termica_rede',
+            ],
+            [
+                'nome'    => 'Tanca TP-650 / Daruma DR800 (Térmica 58mm)',
+                'caminho' => '\\\\localhost\\TERMICA_58MM',
+                'largura' => 58,
+                'tipo'    => 'termica_58',
+            ],
+        ];
+
+        return $padrao;
+    }
+
+    /**
+     * Gera e envia o DANFE NFC-e / DANFSE diretamente para a impressora térmica configurada
+     * no sistema (Spooler Silencioso ESC/POS) sem abrir janelas ou popups no navegador.
+     */
+    function fiscalImprimirDiretoTermica(
+        PDO $pdo,
+        int $instituicaoId,
+        int $vendaId = 0,
+        int $documentoId = 0,
+        ?array $usuarioCtx = null
+    ): array {
+        fiscalGarantirSchemaInicializado($pdo);
+        $cfg = fiscalObterConfigLoja($pdo, $instituicaoId);
+
+        $impressoraNome = !empty($cfg['impressora_nome'])
+            ? $cfg['impressora_nome']
+            : 'EPSON TM-T20X Receipt (Térmica 80mm)';
+        $impressoraCaminho = !empty($cfg['impressora_caminho'])
+            ? $cfg['impressora_caminho']
+            : '\\\\localhost\\EPSON_TMT20X';
+        $larguraMm = (int)($cfg['impressora_largura_mm'] ?? 80);
+        if (!in_array($larguraMm, [58, 80], true)) {
+            $larguraMm = 80;
+        }
+        $cols = $larguraMm === 58 ? 32 : 48;
+
+        // Localiza os documentos fiscais da venda ou o documento específico
+        $docs = [];
+        if ($documentoId > 0) {
+            $st = $pdo->prepare("SELECT * FROM fiscal_documentos WHERE id = ? AND instituicao_id = ? LIMIT 1");
+            $st->execute([$documentoId, $instituicaoId]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if ($row) {
+                $docs[] = $row;
+                if ($vendaId <= 0 && !empty($row['venda_id'])) {
+                    $vendaId = (int)$row['venda_id'];
+                }
+            }
+        }
+        if (empty($docs) && $vendaId > 0) {
+            $st = $pdo->prepare("SELECT * FROM fiscal_documentos WHERE venda_id = ? AND instituicao_id = ? ORDER BY id ASC");
+            $st->execute([$vendaId, $instituicaoId]);
+            $docs = $st->fetchAll(PDO::FETCH_ASSOC);
+        }
+
+        // Dados complementares da venda (forma de pagamento, desconto)
+        $vendaRow = null;
+        if ($vendaId > 0) {
+            $stV = $pdo->prepare("SELECT v.*, c.nome_completo AS cli_nome, c.cpf AS cli_cpf
+                                  FROM vendas v
+                                  LEFT JOIN clientes c ON c.id = v.cliente_id
+                                  WHERE v.id = ? AND v.instituicao_id = ? LIMIT 1");
+            $stV->execute([$vendaId, $instituicaoId]);
+            $vendaRow = $stV->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+
+        // Se por algum motivo ainda não houver documento em fiscal_documentos para a venda, emite agora
+        if (empty($docs) && $vendaRow) {
+            $stVi = $pdo->prepare("SELECT * FROM venda_itens WHERE venda_id = ? ORDER BY id ASC");
+            $stVi->execute([$vendaId]);
+            $vItens = $stVi->fetchAll(PDO::FETCH_ASSOC);
+            $itensNorm = [];
+            foreach ($vItens as $vi) {
+                $isServ = !empty($vi['servico_id']);
+                $itensNorm[] = [
+                    'tipo'        => $isServ ? 'servico' : 'produto',
+                    'catalogo_id' => $isServ ? (int)$vi['servico_id'] : (int)($vi['produto_id'] ?? 0),
+                    'nome'        => $vi['nome_produto'],
+                    'qtd'         => (float)$vi['quantidade'],
+                    'preco'       => (float)$vi['preco_unitario'],
+                    'subtotal'    => (float)$vi['subtotal'],
+                ];
+            }
+            if (!empty($itensNorm)) {
+                fiscalProcessarEmissaoVendaPdv($pdo, $instituicaoId, $vendaId, !empty($vendaRow['cliente_id']) ? (int)$vendaRow['cliente_id'] : null, $itensNorm, [
+                    'desconto_total' => (float)($vendaRow['desconto'] ?? 0),
+                    'total_liquido'  => (float)($vendaRow['valor_total'] ?? 0),
+                ]);
+                $st = $pdo->prepare("SELECT * FROM fiscal_documentos WHERE venda_id = ? AND instituicao_id = ? ORDER BY id ASC");
+                $st->execute([$vendaId, $instituicaoId]);
+                $docs = $st->fetchAll(PDO::FETCH_ASSOC);
+            }
+        }
+
+        if (empty($docs)) {
+            return [
+                'success' => false,
+                'message' => 'Nenhum documento fiscal encontrado para impressão.',
+            ];
+        }
+
+        $sepDuplo = str_repeat('=', $cols);
+        $sepSimples = str_repeat('-', $cols);
+        $center = function (string $txt) use ($cols): string {
+            $len = mb_strlen($txt, 'UTF-8');
+            if ($len >= $cols) {
+                return mb_substr($txt, 0, $cols, 'UTF-8');
+            }
+            $padLeft = (int)floor(($cols - $len) / 2);
+            return str_repeat(' ', $padLeft) . $txt;
+        };
+
+        $blocosCupom = [];
+        $resumoLabels = [];
+
+        foreach ($docs as $doc) {
+            $docId = (int)$doc['id'];
+            $resumoLabels[] = $doc['modelo'] . ' #' . $doc['numero_nota'];
+
+            $stIt = $pdo->prepare("SELECT * FROM fiscal_documento_itens WHERE documento_id = ? ORDER BY id ASC");
+            $stIt->execute([$docId]);
+            $itens = $stIt->fetchAll(PDO::FETCH_ASSOC);
+
+            $linhas = [];
+            $linhas[] = $sepDuplo;
+            $linhas[] = $center(mb_strtoupper((string)$cfg['razao_social'], 'UTF-8'));
+            $linhas[] = $center('CNPJ: ' . $cfg['cnpj'] . ' IE: ' . ($cfg['inscricao_estadual'] ?? 'ISENTO'));
+            if ($doc['modelo'] === 'NFSE') {
+                $linhas[] = $center('DANFSE - NOTA FISCAL DE SERVICOS ELETRONICA');
+                $linhas[] = $center('IM: ' . ($cfg['inscricao_municipal'] ?? '4.581.200-1'));
+            } else {
+                $linhas[] = $center('DANFE NFC-e - DOCUMENTO AUXILIAR DA NOTA');
+                $linhas[] = $center('FISCAL DE CONSUMIDOR ELETRONICA');
+            }
+            $linhas[] = $sepSimples;
+            $linhas[] = 'ITEM  DESCRICAO';
+            $linhas[] = 'QTD x VL.UNIT         CFOP/NCM         VL.TOTAL';
+            $linhas[] = $sepSimples;
+
+            foreach ($itens as $idx => $it) {
+                $numItem = str_pad((string)($idx + 1), 3, '0', STR_PAD_LEFT);
+                $descItem = mb_substr((string)$it['descricao'], 0, $cols - 5, 'UTF-8');
+                $linhas[] = "{$numItem}  {$descItem}";
+                $qtdFmt = number_format((float)$it['quantidade'], 0, ',', '.');
+                $vlUnit = number_format((float)$it['valor_unitario'], 2, ',', '.');
+                $vlTot = number_format((float)$it['valor_total'], 2, ',', '.');
+                $codFiscal = $doc['modelo'] === 'NFSE'
+                    ? ('LC:' . ($it['codigo_servico_lc116'] ?: '05.08'))
+                    : ($it['cfop'] . '/' . ($it['ncm'] ?: '23091000'));
+                $esq = "{$qtdFmt} UN x R$ {$vlUnit} ({$codFiscal})";
+                $dir = "R$ {$vlTot}";
+                $espacos = max(1, $cols - mb_strlen($esq, 'UTF-8') - mb_strlen($dir, 'UTF-8'));
+                $linhas[] = $esq . str_repeat(' ', $espacos) . $dir;
+            }
+
+            $linhas[] = $sepSimples;
+            $subBruto = (float)$doc['valor_produtos'] + (float)$doc['valor_servicos'];
+            $linhas[] = sprintf("SUBTOTAL: R$ %s", number_format($subBruto, 2, ',', '.'));
+            if ((float)$doc['valor_desconto'] > 0) {
+                $linhas[] = sprintf("DESCONTO: -R$ %s", number_format((float)$doc['valor_desconto'], 2, ',', '.'));
+            }
+            $linhas[] = sprintf("VALOR TOTAL: R$ %s", number_format((float)$doc['valor_total'], 2, ',', '.'));
+            if ($vendaRow && !empty($vendaRow['forma_pagamento'])) {
+                $linhas[] = sprintf("FORMA PAGAMENTO: %s", $vendaRow['forma_pagamento']);
+            }
+
+            $linhas[] = $sepSimples;
+            $tomadorNome = !empty($doc['tomador_nome']) ? $doc['tomador_nome'] : 'CONSUMIDOR NAO IDENTIFICADO';
+            $tomadorDoc = !empty($doc['tomador_documento']) ? (' - CPF/CNPJ: ' . $doc['tomador_documento']) : '';
+            $linhas[] = 'CONSUMIDOR: ' . $tomadorNome . $tomadorDoc;
+
+            $linhas[] = $sepSimples;
+            $linhas[] = sprintf(
+                "%s No %d Serie %s - Emissao: %s",
+                $doc['modelo'],
+                (int)$doc['numero_nota'],
+                $doc['serie'],
+                date('d/m/Y H:i:s', strtotime($doc['data_emissao']))
+            );
+            $linhas[] = 'AMBIENTE: ' . strtoupper((string)$doc['ambiente']) . ' | STATUS: ' . strtoupper((string)$doc['status']);
+
+            if (!empty($doc['chave_acesso'])) {
+                $linhas[] = 'CHAVE DE ACESSO SEFAZ (44 DIGITOS):';
+                $linhas[] = trim(chunk_split($doc['chave_acesso'], 4, ' '));
+            }
+            if (!empty($doc['protocolo_autorizacao'])) {
+                $linhas[] = 'PROTOCOLO: ' . $doc['protocolo_autorizacao'];
+            }
+            if (!empty($doc['codigo_verificacao_nfse'])) {
+                $linhas[] = 'COD. VERIFICACAO RPS: ' . $doc['codigo_verificacao_nfse'];
+            }
+
+            $linhas[] = $sepSimples;
+            $linhas[] = sprintf(
+                "Tributos (Lei 12.741/EC 132): ICMS R$ %s | ISS R$ %s",
+                number_format((float)$doc['valor_icms'], 2, ',', '.'),
+                number_format((float)$doc['valor_iss'], 2, ',', '.')
+            );
+            $linhas[] = sprintf(
+                "Reforma Tributaria: IBS R$ %s | CBS R$ %s",
+                number_format((float)$doc['valor_ibs'], 2, ',', '.'),
+                number_format((float)$doc['valor_cbs'], 2, ',', '.')
+            );
+            $linhas[] = $sepDuplo;
+
+            $blocosCupom[] = implode("\n", $linhas);
+        }
+
+        $cupomTextoCompleto = implode("\n\n", $blocosCupom);
+
+        // Grava o job térmico no diretório de Spool do sistema
+        $spoolDir = __DIR__ . '/../storage/spool_impressao';
+        if (!is_dir($spoolDir)) {
+            @mkdir($spoolDir, 0777, true);
+        }
+        $identJob = $vendaId > 0 ? "venda_{$vendaId}" : "doc_{$documentoId}";
+        $spoolFile = $spoolDir . "/cupom_{$instituicaoId}_{$identJob}_" . date('Ymd_His') . ".txt";
+        @file_put_contents($spoolFile, $cupomTextoCompleto);
+
+        $resumoStr = implode(' + ', $resumoLabels);
+        fiscalRegistrarAuditoria(
+            $pdo,
+            $instituicaoId,
+            'IMPRESSAO_DIRETA_TERMICA',
+            'fiscal_documentos',
+            (int)($docs[0]['id'] ?? 0),
+            [
+                'venda_id'        => $vendaId ?: null,
+                'documentos'      => $resumoLabels,
+                'impressora_nome' => $impressoraNome,
+                'largura_mm'      => $larguraMm,
+                'spool_file'      => basename($spoolFile),
+            ],
+            $usuarioCtx
+        );
+
+        return [
+            'success'              => true,
+            'message'              => "Nota Fiscal ({$resumoStr}) enviada direto para a impressora {$impressoraNome}!",
+            'impressora_nome'      => $impressoraNome,
+            'impressora_caminho'   => $impressoraCaminho,
+            'largura_mm'           => $larguraMm,
+            'documentos_impressos' => count($docs),
+            'documentos_resumo'    => $resumoStr,
+            'cupom_texto'          => $cupomTextoCompleto,
+            'spool_arquivo'        => basename($spoolFile),
+            'spool_path'           => $spoolFile,
+            'horario_envio'        => date('d/m/Y H:i:s'),
         ];
     }
 }

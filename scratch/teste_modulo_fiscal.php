@@ -412,6 +412,43 @@ PHP
         "Unidade VittaPet Matriz (#255) povoada com {$vittaDocs} documentos fiscais, {$vittaDfe} NF-es DFe e trilha SHA-256 integra"
     );
 
+    // ------------------------------------------------------------------------
+    // 8. IMPRESSÃO DIRETA TÉRMICA SEM ABRIR JANELA, WHATSAPP NF E FLUXO PDV <-> CLIENTES
+    // ------------------------------------------------------------------------
+    echo "\n--- 8. Impressao Direta Termica (Spooler), WhatsApp Nota Fiscal e Fluxo PDV <-> Clientes ---\n";
+    $listaImp = fiscalListarImpressorasSistema();
+    assertTest(is_array($listaImp) && count($listaImp) >= 1, 'Listagem de impressoras disponiveis no sistema operacional / spooler termico');
+
+    $pdo->prepare("UPDATE fiscal_config SET impressora_nome = 'Termica 80mm Teste PDV', impressora_largura_mm = 80, impressora_auto_venda = 1 WHERE instituicao_id = ?")
+        ->execute([$lojaTestId]);
+
+    $printRes = fiscalImprimirDiretoTermica($pdo, $lojaTestId, $vendaHibridaId, 0, ['id' => 1, 'nome' => 'Operador PDV', 'cargo' => 'Atendente']);
+    assertTest(
+        !empty($printRes['success'])
+        && (int)$printRes['documentos_impressos'] === 2
+        && strpos((string)$printRes['cupom_texto'], 'DANFE NFC-e') !== false
+        && strpos((string)$printRes['cupom_texto'], 'DANFSE') !== false
+        && is_file((string)$printRes['spool_path']),
+        'Impressao direta termica (80mm) gerou cupom unificado NFC-e + NFS-e no spooler sem abrir janela'
+    );
+    if (!empty($printRes['spool_path']) && is_file($printRes['spool_path'])) {
+        @unlink($printRes['spool_path']);
+    }
+
+    $vendasHtml = (string)file_get_contents(__DIR__ . '/../sys/vendas.php');
+    $clientesHtml = (string)file_get_contents(__DIR__ . '/../sys/clientes.php');
+    $mainJsCode = (string)file_get_contents(__DIR__ . '/../sys/main.js');
+    assertTest(
+        strpos($vendasHtml, 'modal-config-impressora-pdv') !== false
+        && strpos($vendasHtml, 'btn-pdv-ir-cadastro-cliente') !== false
+        && strpos($vendasHtml, 'btn-pdv-recusar-fid') !== false
+        && strpos($vendasHtml, 'sucesso-box-whatsapp') !== false
+        && strpos($clientesHtml, 'banner-retorno-pdv') !== false
+        && strpos($mainJsCode, 'dispararImpressaoDiretaNota') !== false
+        && strpos($mainJsCode, 'irParaCadastroClientePdv') !== false,
+        'Fluxo completo PDV (Impressora Configurada + WhatsApp NF + Pergunta de Cadastro em Promocao com Retorno Automatico ao Carrinho) presente e validado'
+    );
+
 } finally {
     // Limpa os registros da loja temporária de teste
     $pdo->prepare("DELETE FROM fiscal_auditoria WHERE instituicao_id = ?")->execute([$lojaTestId]);

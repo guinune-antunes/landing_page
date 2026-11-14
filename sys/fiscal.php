@@ -1276,10 +1276,47 @@ include __DIR__ . '/includes/_sidebar.php';
                                 </div>
                             </div>
 
+                            <!-- Configuração de Impressora Térmica do PDV (Impressão Direta Silenciosa) -->
+                            <div style="border-top: 1px dashed var(--border-color, #cbd5e1); padding-top: 14px; margin-bottom: 14px;">
+                                <h4 style="font-size: 0.92rem; margin: 0 0 10px 0; display: flex; align-items: center; gap: 8px; color: var(--text-dark, #0f172a);">
+                                    <i class="fas fa-print" style="color: #0d9488;"></i> Impressora Térmica Padrão do PDV (Impressão Direta de Nota Fiscal)
+                                </h4>
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
+                                    <div>
+                                        <label style="font-size: 0.8rem; font-weight: 600;">Impressora Configurada no Caixa</label>
+                                        <select name="impressora_nome" class="form-control" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;">
+                                            <?php
+                                            $impAtualNome = $cfgFiscal['impressora_nome'] ?? 'EPSON TM-T20X Receipt (Térmica 80mm)';
+                                            foreach (fiscalListarImpressorasSistema() as $impOpt):
+                                            ?>
+                                                <option value="<?php echo htmlspecialchars($impOpt['nome']); ?>" <?php echo $impAtualNome === $impOpt['nome'] ? 'selected' : ''; ?>>
+                                                    <?php echo htmlspecialchars($impOpt['nome']); ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 0.8rem; font-weight: 600;">Porta / Compartilhamento Spooler</label>
+                                        <input type="text" name="impressora_caminho" value="<?php echo htmlspecialchars($cfgFiscal['impressora_caminho'] ?? '\\\\localhost\\EPSON_TMT20X'); ?>" class="form-control" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;">
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 0.8rem; font-weight: 600;">Largura da Bobina Térmica</label>
+                                        <select name="impressora_largura_mm" class="form-control" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;">
+                                            <option value="80" <?php echo ((int)($cfgFiscal['impressora_largura_mm'] ?? 80) === 80) ? 'selected' : ''; ?>>80mm (Padrão NFC-e / 48 col)</option>
+                                            <option value="58" <?php echo ((int)($cfgFiscal['impressora_largura_mm'] ?? 80) === 58) ? 'selected' : ''; ?>>58mm (Compacta / 32 col)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div style="display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 16px;">
                                 <label style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 600; cursor: pointer;">
                                     <input type="checkbox" name="emitir_automatico_pdv" value="1" <?php echo !empty($cfgFiscal['emitir_automatico_pdv']) ? 'checked' : ''; ?>>
                                     Desmembrar e emitir automaticamente NFC-e + NFS-e no fechamento do PDV
+                                </label>
+                                <label style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 600; color: #0d9488; cursor: pointer;">
+                                    <input type="checkbox" name="impressora_auto_venda" value="1" <?php echo !empty($cfgFiscal['impressora_auto_venda']) ? 'checked' : ''; ?>>
+                                    Imprimir Nota Fiscal automaticamente na impressora térmica ao finalizar venda
                                 </label>
                                 <label style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 600; color: #d97706; cursor: pointer;">
                                     <input type="checkbox" name="modo_contingencia_ativo" value="1" <?php echo !empty($cfgFiscal['modo_contingencia_ativo']) ? 'checked' : ''; ?>>

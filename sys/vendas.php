@@ -2,12 +2,18 @@
 require_once 'includes/verifica_login.php';
 require_once 'conexao.php';
 require_once __DIR__ . '/includes/unidades.php';
+require_once __DIR__ . '/includes/motor_fiscal.php';
 
 // Confirma a loja
 $id_loja = $_SESSION['instituicao_id'] ?? null;
 if (!$id_loja) {
     die("Sessão expirada. Faça login novamente.");
 }
+
+$cfgFiscalPdv = fiscalObterConfigLoja($pdo, (int)$id_loja);
+$impressorasPdv = fiscalListarImpressorasSistema();
+$impressoraAtivaNome = $cfgFiscalPdv['impressora_nome'] ?? 'EPSON TM-T20X Receipt (Térmica 80mm)';
+$impressoraAtivaLargura = (int)($cfgFiscalPdv['impressora_largura_mm'] ?? 80);
 
 $pageTitle = 'PDV - Vendas';
 $paginaAtiva = 'vendas';
@@ -177,21 +183,36 @@ $servicosCatalogo = $stServPdv->fetchAll(PDO::FETCH_ASSOC);
 
                 <div class="pdv-right-panel">
                     <div class="ticket-header">
-                        <div class="ticket-header-top">
+                        <div class="ticket-header-top" style="gap: 8px; flex-wrap: wrap;">
                             <span><i class="fas fa-shopping-cart"></i> PDV</span>
-                            <button class="btn-close-register" id="btn-fechar-caixa">
-                                <i class="fas fa-file-invoice-dollar"></i> Fechar Caixa
-                            </button>
+                            <div style="display: flex; align-items: center; gap: 6px;">
+                                <button type="button" class="btn-close-register" id="btn-abrir-config-impressora" title="Impressora Configurada: <?php echo htmlspecialchars($impressoraAtivaNome); ?>" style="background: rgba(13, 148, 136, 0.14); color: #0d9488; border: 1px solid rgba(13, 148, 136, 0.35);">
+                                    <i class="fas fa-print"></i> <span id="badge-impressora-topo"><?php echo (int)$impressoraAtivaLargura; ?>mm</span>
+                                </button>
+                                <button class="btn-close-register" id="btn-fechar-caixa">
+                                    <i class="fas fa-file-invoice-dollar"></i> Fechar Caixa
+                                </button>
+                            </div>
                         </div>
-                        <div class="client-selector">
-                            <select id="pdv-cliente" data-no-auto-select2="1" data-s2-allow-clear="1" data-placeholder="Cliente Balcão (Digite nome, WhatsApp ou pet...)">
-                                <option value="" data-telefone="" data-nome="">Cliente Balcão (Anônimo)</option>
-                                <?php foreach ($clientes as $c): ?>
-                                    <option value="<?php echo $c['id']; ?>" <?php echo ($cliente_selecionado == $c['id']) ? 'selected' : ''; ?> data-telefone="<?php echo htmlspecialchars($c['telefone'] ?? ''); ?>" data-nome="<?php echo htmlspecialchars($c['nome_completo']); ?>">
-                                        <?php echo htmlspecialchars($c['nome_completo']); ?> <?php echo !empty($c['telefone']) ? ' (' . htmlspecialchars($c['telefone']) . ')' : ''; ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
+                        <?php if (!empty($_GET['restaurar_carrinho']) && $cliente_selecionado > 0): ?>
+                            <div id="pdv-retorno-cadastro-msg" style="background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #047857; padding: 7px 10px; border-radius: 8px; font-size: 0.78rem; font-weight: 700; margin-bottom: 8px;">
+                                <i class="fas fa-check-circle"></i> Cliente cadastrado e selecionado! Produtos restaurados no carrinho.
+                            </div>
+                        <?php endif; ?>
+                        <div class="client-selector" style="display: flex; gap: 6px; align-items: center;">
+                            <div style="flex: 1; min-width: 0;">
+                                <select id="pdv-cliente" data-no-auto-select2="1" data-s2-allow-clear="1" data-placeholder="Cliente Balcão (Digite nome, WhatsApp ou pet...)">
+                                    <option value="" data-telefone="" data-nome="">Cliente Balcão (Não Identificado)</option>
+                                    <?php foreach ($clientes as $c): ?>
+                                        <option value="<?php echo $c['id']; ?>" <?php echo ($cliente_selecionado == $c['id']) ? 'selected' : ''; ?> data-telefone="<?php echo htmlspecialchars($c['telefone'] ?? ''); ?>" data-nome="<?php echo htmlspecialchars($c['nome_completo']); ?>">
+                                            <?php echo htmlspecialchars($c['nome_completo']); ?> <?php echo !empty($c['telefone']) ? ' (' . htmlspecialchars($c['telefone']) . ')' : ''; ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <button type="button" id="btn-pdv-novo-cliente-atalho" title="Cadastrar Novo Cliente e voltar para esta venda" style="background: #0d9488; color: #fff; border: none; border-radius: 8px; padding: 8px 11px; cursor: pointer; font-weight: 700; font-size: 0.8rem; white-space: nowrap;">
+                                <i class="fas fa-user-plus"></i>
+                            </button>
                         </div>
                     </div>
 
@@ -272,19 +293,19 @@ $servicosCatalogo = $stServPdv->fetchAll(PDO::FETCH_ASSOC);
 </div>
 
 <!-- ════════════════════════════════════════════════════════════ -->
-<!-- MODAL AUTOMÁTICO DO PDV: ADESÃO AO CARTÃO FIDELIDADE -->
+<!-- MODAL AUTOMÁTICO DO PDV: PROMOÇÃO ATIVA & CADASTRO DE CLIENTE -->
 <!-- ════════════════════════════════════════════════════════════ -->
 <div class="modal-overlay" id="modal-fidelidade-pdv" style="display: none; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.75); z-index: 10000; backdrop-filter: blur(4px);">
-    <div class="modal-content" style="background: #ffffff; border-radius: 20px; width: 100%; max-width: 520px; padding: 26px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35); position: relative; animation: slideUpModal 0.25s ease-out;">
+    <div class="modal-content" style="background: var(--bg-widget, #ffffff); color: var(--text-dark, #0f172a); border: 1px solid var(--border-color, #e2e8f0); border-radius: 20px; width: 100%; max-width: 540px; padding: 26px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35); position: relative; animation: slideUpModal 0.25s ease-out;">
         <button type="button" class="close-modal-btn" id="btn-fechar-modal-fid" style="position: absolute; top: 18px; right: 20px; background: none; border: none; font-size: 1.5rem; color: #94a3b8; cursor: pointer;">&times;</button>
         
         <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
             <div style="width: 48px; height: 48px; border-radius: 14px; background: linear-gradient(135deg, #f59e0b, #d97706); display: flex; align-items: center; justify-content: center; color: white; font-size: 1.4rem; box-shadow: 0 6px 14px rgba(217, 119, 6, 0.3);">
-                <i class="fas fa-award"></i>
+                <i class="fas fa-gift"></i>
             </div>
             <div>
-                <h3 style="margin: 0; font-size: 1.2rem; color: #0f172a; font-weight: 700;">Programa de Fidelidade VIP</h3>
-                <small style="color: #64748b;">Itens da compra se qualificam para benefícios!</small>
+                <h3 style="margin: 0; font-size: 1.18rem; color: var(--text-dark, #0f172a); font-weight: 800;">Venda Elegível para Promoção!</h3>
+                <small style="color: var(--text-muted, #64748b);">Os produtos escaneados se encaixam em uma promoção ativa da loja</small>
             </div>
         </div>
 
@@ -294,46 +315,40 @@ $servicosCatalogo = $stServPdv->fetchAll(PDO::FETCH_ASSOC);
                 <span style="background: rgba(255,255,255,0.22); font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.5px;">
                     <i class="fas fa-tag"></i> Promoção Ativa
                 </span>
-                <span id="pdv-fid-badge-meta" style="font-size: 0.8rem; font-weight: 600; opacity: 0.95;">+1 Selo nesta compra</span>
+                <span id="pdv-fid-badge-meta" style="font-size: 0.8rem; font-weight: 600; opacity: 0.95;">Benefício Disponível</span>
             </div>
-            <h4 id="pdv-fid-nome-regra" style="margin: 0 0 4px 0; font-size: 1.05rem; font-weight: 700;">Cartão Fidelidade Pet VIP</h4>
+            <h4 id="pdv-fid-nome-regra" style="margin: 0 0 4px 0; font-size: 1.05rem; font-weight: 700;">Promoção Especial</h4>
             <p id="pdv-fid-beneficio" style="margin: 0; font-size: 0.88rem; opacity: 0.92; line-height: 1.3;">
-                Acumule selos e ganhe benefícios no clube VIP!
+                Aproveite o desconto e benefícios exclusivos!
             </p>
         </div>
 
         <!-- Resumo em tempo real de todas regras, promoções, descontos aplicados e bloqueios -->
-        <div id="pdv-fid-lista-beneficios" style="margin-bottom: 14px; display: none; font-size: 0.82rem;"></div>
+        <div id="pdv-fid-lista-beneficios" style="margin-bottom: 14px; display: none; font-size: 0.82rem; padding: 10px 12px; border-radius: 10px; background: rgba(13, 148, 136, 0.08); border: 1px solid rgba(13, 148, 136, 0.25);"></div>
 
-        <p style="font-size: 1rem; color: #1e293b; font-weight: 600; margin-bottom: 14px;">
-            Deseja pontuar o cliente no Cartão Fidelidade nesta compra?
-        </p>
-
-        <!-- Campo Nome do Cliente (se não selecionado) -->
-        <div id="pdv-box-nome-cliente" style="margin-bottom: 12px; display: none;">
-            <label style="display: block; font-size: 0.85rem; font-weight: 600; color: #475569; margin-bottom: 5px;">Nome do Cliente:</label>
-            <input type="text" id="pdv-fid-nome" placeholder="Nome do cliente (ex: João Silva)" class="form-control" style="width: 100%; padding: 10px 14px; border-radius: 10px; border: 1px solid #cbd5e1; font-size: 0.95rem;">
-        </div>
-
-        <!-- Campo WhatsApp do Cliente -->
-        <div style="margin-bottom: 18px;">
-            <label style="display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; font-weight: 600; color: #475569; margin-bottom: 5px;">
-                <span><i class="fab fa-whatsapp" style="color: #22c55e;"></i> WhatsApp do Cliente (para envio do comprovante):</span>
-            </label>
-            <div style="position: relative;">
-                <input type="text" id="pdv-fid-whatsapp" placeholder="(00) 00000-0000" maxlength="15" class="form-control" style="width: 100%; padding: 12px 14px 12px 42px; border-radius: 10px; border: 2px solid #22c55e; font-size: 1.05rem; font-weight: 600; color: #0f172a;">
-                <i class="fab fa-whatsapp" style="position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #22c55e; font-size: 1.2rem;"></i>
-            </div>
-            <small style="color: #64748b; font-size: 0.78rem; display: block; margin-top: 5px;">
-                💡 Ao confirmar a venda, o comprovante e o link do cartão virtual serão gerados para envio no WhatsApp.
+        <div style="background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 12px; padding: 14px; margin-bottom: 16px;">
+            <p id="pdv-fid-pergunta-texto" style="font-size: 0.96rem; color: var(--text-dark, #1e293b); font-weight: 700; margin: 0 0 6px 0;">
+                <i class="fas fa-user-check" style="color: #d97706;"></i> O cliente não está cadastrado. Deseja cadastrar o cliente agora?
+            </p>
+            <small style="color: var(--text-muted, #64748b); font-size: 0.8rem; display: block; line-height: 1.35;">
+                Ao clicar em <strong>Sim, Cadastrar Cliente</strong>, a tela de cadastro será aberta e, ao finalizar, você voltará automaticamente para o PDV com os produtos já escaneados e o cliente selecionado. Caso não queira, ele continuará como <strong>Não Identificado</strong>.
             </small>
         </div>
 
-        <div style="display: flex; gap: 10px; margin-top: 22px;">
-            <button type="button" class="btn" id="btn-pdv-recusar-fid" style="flex: 1; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 10px; padding: 13px; font-weight: 600; font-size: 0.9rem; cursor: pointer;">
-                Não Participar
+        <!-- Campos ocultos mantidos para compatibilidade quando o cliente já está identificado -->
+        <div id="pdv-box-nome-cliente" style="display: none;">
+            <input type="text" id="pdv-fid-nome" value="">
+            <input type="text" id="pdv-fid-whatsapp" value="">
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap;">
+            <button type="button" class="btn" id="btn-pdv-recusar-fid" style="flex: 1; background: var(--bg-main, #f1f5f9); color: var(--text-dark, #475569); border: 1px solid var(--border-color, #cbd5e1); border-radius: 10px; padding: 13px; font-weight: 700; font-size: 0.88rem; cursor: pointer;">
+                <i class="fas fa-user-slash"></i> Não (Manter Não Identificado)
             </button>
-            <button type="button" class="btn" id="btn-pdv-confirmar-fid" style="flex: 1.6; background: #22c55e; color: #ffffff; border: none; border-radius: 10px; padding: 13px; font-weight: 700; font-size: 0.95rem; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 14px rgba(34, 197, 94, 0.4); cursor: pointer;">
+            <button type="button" class="btn" id="btn-pdv-ir-cadastro-cliente" style="flex: 1.5; background: #0d9488; color: #ffffff; border: none; border-radius: 10px; padding: 13px; font-weight: 800; font-size: 0.92rem; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 14px rgba(13, 148, 136, 0.35); cursor: pointer;">
+                <i class="fas fa-user-plus"></i> Sim, Cadastrar Cliente Agora
+            </button>
+            <button type="button" class="btn" id="btn-pdv-confirmar-fid" style="display: none; flex: 1.5; background: #22c55e; color: #ffffff; border: none; border-radius: 10px; padding: 13px; font-weight: 700; font-size: 0.92rem; align-items: center; justify-content: center; gap: 8px; cursor: pointer;">
                 <i class="fas fa-check-circle"></i> Confirmar & Finalizar
             </button>
         </div>
@@ -341,58 +356,125 @@ $servicosCatalogo = $stServPdv->fetchAll(PDO::FETCH_ASSOC);
 </div>
 
 <!-- ════════════════════════════════════════════════════════════ -->
-<!-- MODAL DE CONCLUSÃO DE VENDA COM ENVIO WHATSAPP & COMPROVANTE -->
+<!-- MODAL DE CONCLUSÃO DE VENDA: IMPRESSÃO DIRETA & WHATSAPP     -->
 <!-- ════════════════════════════════════════════════════════════ -->
 <div class="modal-overlay" id="modal-sucesso-pdv" style="display: none; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.8); z-index: 10001; backdrop-filter: blur(5px);">
-    <div class="modal-content" style="background: #ffffff; border-radius: 22px; width: 100%; max-width: 480px; padding: 28px 24px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4); text-align: center; animation: slideUpModal 0.25s ease-out;">
-        <div style="width: 68px; height: 68px; border-radius: 50%; background: #dcfce7; color: #16a34a; font-size: 2.3rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px auto;">
+    <div class="modal-content" style="background: var(--bg-widget, #ffffff); color: var(--text-dark, #0f172a); border: 1px solid var(--border-color, #e2e8f0); border-radius: 22px; width: 100%; max-width: 520px; padding: 26px 24px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4); text-align: center; animation: slideUpModal 0.25s ease-out; max-height: 92vh; overflow-y: auto;">
+        <div style="width: 60px; height: 60px; border-radius: 50%; background: rgba(22, 163, 74, 0.15); color: #16a34a; font-size: 2rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px auto;">
             <i class="fas fa-check"></i>
         </div>
 
-        <h2 style="font-size: 1.4rem; color: #0f172a; margin-bottom: 4px; font-weight: 800;">Venda Concluída!</h2>
-        <p style="color: #64748b; font-size: 0.92rem; margin-bottom: 10px;">
-            Venda #<strong id="sucesso-venda-num">0</strong> finalizada no valor de <strong id="sucesso-venda-total" style="color: #0f172a;">R$ 0,00</strong>.
+        <h2 style="font-size: 1.35rem; color: var(--text-dark, #0f172a); margin-bottom: 4px; font-weight: 800;">Venda Concluída!</h2>
+        <p style="color: var(--text-muted, #64748b); font-size: 0.9rem; margin-bottom: 10px;">
+            Venda #<strong id="sucesso-venda-num">0</strong> finalizada no valor de <strong id="sucesso-venda-total" style="color: #10b981;">R$ 0,00</strong>.
         </p>
-        <div id="sucesso-desconto-info" style="display: none; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; font-weight: 600; margin-bottom: 14px;"></div>
-        <div id="sucesso-fiscal-info" style="display: none; background: #f0f9ff; color: #0369a1; border: 1px solid #bae6fd; border-radius: 10px; padding: 9px 12px; font-size: 0.8rem; font-weight: 600; margin-bottom: 14px; text-align: left;"></div>
+        <div id="sucesso-desconto-info" style="display: none; background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; font-weight: 600; margin-bottom: 12px;"></div>
+        <div id="sucesso-fiscal-info" style="display: none; background: rgba(14, 165, 233, 0.12); color: #0284c7; border: 1px solid rgba(14, 165, 233, 0.3); border-radius: 10px; padding: 9px 12px; font-size: 0.8rem; font-weight: 600; margin-bottom: 12px; text-align: left;"></div>
+
+        <!-- Status de Impressão Direta na Impressora Configurada -->
+        <div id="sucesso-print-status" style="display: none; background: rgba(16, 185, 129, 0.14); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 10px; padding: 10px 12px; font-size: 0.82rem; font-weight: 700; margin-bottom: 12px; text-align: left;"></div>
+        <pre id="sucesso-cupom-preview" style="display: none; background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px; font-size: 0.7rem; text-align: left; max-height: 200px; overflow-y: auto; margin-bottom: 12px; font-family: 'Courier New', monospace;"></pre>
 
         <!-- Box de Fidelidade (se o cliente participou) -->
-        <div id="sucesso-box-fidelidade" style="background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 14px; padding: 14px; margin-bottom: 20px; text-align: left;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <strong style="color: #0f172a; font-size: 0.9rem; display: flex; align-items: center; gap: 6px;">
+        <div id="sucesso-box-fidelidade" style="background: var(--bg-main, #f8fafc); border: 1.5px dashed var(--border-color, #cbd5e1); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; text-align: left;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                <strong style="color: var(--text-dark, #0f172a); font-size: 0.88rem; display: flex; align-items: center; gap: 6px;">
                     <i class="fas fa-stamp" style="color: #d97706;"></i> Cartão Fidelidade Carimbado!
                 </strong>
-                <span id="sucesso-badge-selos" style="background: #fef3c7; color: #b45309; font-weight: 700; font-size: 0.75rem; padding: 2px 8px; border-radius: 12px;">+1 Selo</span>
+                <span id="sucesso-badge-selos" style="background: rgba(245, 158, 11, 0.2); color: #d97706; font-weight: 700; font-size: 0.74rem; padding: 2px 8px; border-radius: 12px;">+1 Selo</span>
             </div>
-            <div style="font-size: 0.85rem; color: #475569;">
-                Cliente: <strong id="sucesso-cli-nome" style="color: #0f172a;">Maria Silva</strong><br>
+            <div style="font-size: 0.82rem; color: var(--text-muted, #475569);">
+                Cliente: <strong id="sucesso-cli-nome" style="color: var(--text-dark, #0f172a);">Maria Silva</strong><br>
                 Progresso: <span id="sucesso-cli-progresso" style="font-weight: 700; color: #0d9488;">3 de 10 selos</span>
             </div>
         </div>
 
-        <!-- Botão Principal: Enviar Comprovante + Cartão no WhatsApp -->
-        <div id="sucesso-box-whatsapp" style="margin-bottom: 12px;">
-            <a href="#" id="btn-enviar-whatsapp-sucesso" target="_blank" class="btn" style="background: #22c55e; color: white; font-size: 1.05rem; font-weight: 700; padding: 14px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; box-shadow: 0 6px 18px rgba(34, 197, 94, 0.4); transition: transform 0.2s;">
-                <i class="fab fa-whatsapp" style="font-size: 1.4rem;"></i> Enviar Comprovante & Cartão VIP
-            </a>
-            <small style="color: #64748b; font-size: 0.78rem; display: block; margin-top: 6px;">
-                Abre o WhatsApp com mensagem formatada e link direto do cartão virtual.
+        <!-- Envio da Nota Fiscal e Comprovante pelo WhatsApp (Sempre disponível) -->
+        <div id="sucesso-box-whatsapp" style="background: rgba(34, 197, 94, 0.08); border: 1px solid rgba(34, 197, 94, 0.28); border-radius: 14px; padding: 14px; margin-bottom: 14px; text-align: left;">
+            <label style="font-size: 0.8rem; font-weight: 700; color: var(--text-dark, #0f172a); display: block; margin-bottom: 6px;">
+                <i class="fab fa-whatsapp" style="color: #22c55e;"></i> Enviar Nota Fiscal (DANFE) & Comprovante no WhatsApp:
+            </label>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <input type="text" id="sucesso-input-whatsapp" placeholder="(00) 00000-0000" maxlength="15" class="form-control" style="flex: 1; padding: 10px 12px; border-radius: 10px; border: 1.5px solid #22c55e; font-size: 0.92rem; font-weight: 700; background: var(--bg-widget, #fff); color: var(--text-dark, #0f172a);">
+                <a href="#" id="btn-enviar-whatsapp-sucesso" target="_blank" class="btn" style="background: #22c55e; color: white; font-size: 0.9rem; font-weight: 800; padding: 10px 16px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap; box-shadow: 0 4px 12px rgba(34, 197, 94, 0.35);">
+                    <i class="fab fa-whatsapp" style="font-size: 1.15rem;"></i> Enviar Nota
+                </a>
+            </div>
+            <small style="color: var(--text-muted, #64748b); font-size: 0.74rem; display: block; margin-top: 5px;">
+                Envia o resumo da NFC-e/NFS-e, Chave de Acesso SEFAZ e link direto do DANFE pelo WhatsApp.
             </small>
         </div>
 
         <!-- Botão para abrir o cartão no navegador -->
-        <a href="#" id="btn-ver-cartao-sucesso" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; color: #0d9488; font-weight: 600; font-size: 0.88rem; text-decoration: none; margin-bottom: 18px;">
+        <a href="#" id="btn-ver-cartao-sucesso" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; color: #0d9488; font-weight: 600; font-size: 0.84rem; text-decoration: none; margin-bottom: 14px;">
             <i class="fas fa-external-link-alt"></i> Visualizar Cartão Virtual do Cliente
         </a>
 
-        <div style="border-top: 1px solid #f1f5f9; padding-top: 16px; display: flex; gap: 10px;">
-            <button type="button" class="btn btn-secondary" id="btn-print-cupom-sucesso" style="flex: 1; border-radius: 10px; padding: 12px; font-weight: 600; font-size: 0.9rem;">
-                <i class="fas fa-print"></i> Imprimir Cupom
-            </button>
-            <button type="button" class="btn btn-primary" id="btn-novo-atendimento" style="flex: 1.2; border-radius: 10px; padding: 12px; font-weight: 700; font-size: 0.9rem; background: #0f172a; border-color: #0f172a;">
-                <i class="fas fa-plus"></i> Nova Venda
-            </button>
+        <div style="border-top: 1px solid var(--border-color, #f1f5f9); padding-top: 14px;">
+            <div style="font-size: 0.74rem; color: var(--text-muted, #64748b); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
+                <span><i class="fas fa-print" style="color: #0d9488;"></i> Impressora: <strong id="sucesso-nome-impressora-cfg"><?php echo htmlspecialchars($impressoraAtivaNome); ?></strong></span>
+                <button type="button" id="btn-trocar-impressora-sucesso" style="background: none; border: none; color: #0d9488; font-size: 0.74rem; font-weight: 700; cursor: pointer; text-decoration: underline;">
+                    Configurar Impressora
+                </button>
+            </div>
+            <div style="display: flex; gap: 10px;">
+                <button type="button" class="btn btn-secondary" id="btn-print-cupom-sucesso" style="flex: 1.25; border-radius: 10px; padding: 12px; font-weight: 800; font-size: 0.88rem; background: #0d9488; color: #fff; border: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;">
+                    <i class="fas fa-print"></i> Imprimir Nota Direto
+                </button>
+                <button type="button" class="btn btn-primary" id="btn-novo-atendimento" style="flex: 1; border-radius: 10px; padding: 12px; font-weight: 700; font-size: 0.88rem; background: #0f172a; border-color: #0f172a; color: #fff; cursor: pointer;">
+                    <i class="fas fa-plus"></i> Nova Venda
+                </button>
+            </div>
         </div>
+    </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- MODAL DE CONFIGURAÇÃO DE IMPRESSORA TÉRMICA DO PDV           -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-config-impressora-pdv" style="display: none; align-items: center; justify-content: center; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.78); z-index: 10005; backdrop-filter: blur(4px);">
+    <div class="modal-content" style="background: var(--bg-widget, #ffffff); color: var(--text-dark, #0f172a); border: 1px solid var(--border-color, #e2e8f0); border-radius: 18px; width: 95%; max-width: 480px; padding: 24px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px solid var(--border-color, #e2e8f0); padding-bottom: 10px;">
+            <h3 style="margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 8px;">
+                <i class="fas fa-print" style="color: #0d9488;"></i> Impressora de Nota Fiscal do PDV
+            </h3>
+            <button type="button" id="btn-fechar-config-impressora" style="background: none; border: none; font-size: 1.4rem; color: #94a3b8; cursor: pointer;">&times;</button>
+        </div>
+        <form id="form-config-impressora-pdv">
+            <div style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;">Impressora Térmica / Fiscal Padrão</label>
+                <select id="cfg-pdv-impressora-nome" class="form-control" style="width: 100%; padding: 9px; border-radius: 8px; border: 1px solid var(--border-color, #cbd5e1);">
+                    <?php foreach ($impressorasPdv as $imp): ?>
+                        <option value="<?php echo htmlspecialchars($imp['nome']); ?>" data-caminho="<?php echo htmlspecialchars($imp['caminho']); ?>" data-largura="<?php echo (int)$imp['largura']; ?>" <?php echo $impressoraAtivaNome === $imp['nome'] ? 'selected' : ''; ?>>
+                            <?php echo htmlspecialchars($imp['nome']); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div style="display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-bottom: 12px;">
+                <div>
+                    <label style="display: block; font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;">Porta / Spooler Local</label>
+                    <input type="text" id="cfg-pdv-impressora-caminho" value="<?php echo htmlspecialchars($cfgFiscalPdv['impressora_caminho'] ?? '\\\\localhost\\EPSON_TMT20X'); ?>" class="form-control" style="width: 100%; padding: 9px; border-radius: 8px; border: 1px solid var(--border-color, #cbd5e1);">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;">Bobina Térmica</label>
+                    <select id="cfg-pdv-impressora-largura" class="form-control" style="width: 100%; padding: 9px; border-radius: 8px; border: 1px solid var(--border-color, #cbd5e1);">
+                        <option value="80" <?php echo $impressoraAtivaLargura === 80 ? 'selected' : ''; ?>>80mm (48 col)</option>
+                        <option value="58" <?php echo $impressoraAtivaLargura === 58 ? 'selected' : ''; ?>>58mm (32 col)</option>
+                    </select>
+                </div>
+            </div>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; font-weight: 600; cursor: pointer; margin-bottom: 16px;">
+                <input type="checkbox" id="cfg-pdv-impressora-auto" value="1" <?php echo !empty($cfgFiscalPdv['impressora_auto_venda']) ? 'checked' : ''; ?>>
+                Imprimir Nota Fiscal automaticamente ao finalizar toda venda
+            </label>
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" id="btn-cancelar-config-impressora" class="btn btn-secondary" style="padding: 8px 14px; border-radius: 8px;">Cancelar</button>
+                <button type="submit" class="btn btn-primary" style="background: #0d9488; border-color: #0d9488; padding: 8px 16px; border-radius: 8px; font-weight: 700;">
+                    <i class="fas fa-save"></i> Salvar Impressora
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 

@@ -123,10 +123,20 @@ if (!function_exists('aplicarMigracaoModuloFiscal')) {
             `aliquota_cbs_padrao` DECIMAL(5,2) NOT NULL DEFAULT 0.10,
             `ultimo_nsu_dfe` VARCHAR(20) NOT NULL DEFAULT '000000000001050',
             `data_ultima_consulta_dfe` DATETIME NULL DEFAULT NULL,
+            `impressora_nome` VARCHAR(140) NOT NULL DEFAULT 'EPSON TM-T20X Receipt (Térmica 80mm)',
+            `impressora_caminho` VARCHAR(200) NULL DEFAULT '\\\\localhost\\EPSON_TMT20X',
+            `impressora_largura_mm` INT(11) NOT NULL DEFAULT 80,
+            `impressora_auto_venda` TINYINT(1) NOT NULL DEFAULT 0,
             `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (`id`),
             UNIQUE KEY `uk_fiscal_cfg_inst` (`instituicao_id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $addCols('fiscal_config', [
+            'impressora_nome'       => "ADD COLUMN `impressora_nome` VARCHAR(140) NOT NULL DEFAULT 'EPSON TM-T20X Receipt (Térmica 80mm)' AFTER `data_ultima_consulta_dfe`",
+            'impressora_caminho'    => "ADD COLUMN `impressora_caminho` VARCHAR(200) NULL DEFAULT '\\\\localhost\\EPSON_TMT20X' AFTER `impressora_nome`",
+            'impressora_largura_mm' => "ADD COLUMN `impressora_largura_mm` INT(11) NOT NULL DEFAULT 80 AFTER `impressora_caminho`",
+            'impressora_auto_venda' => "ADD COLUMN `impressora_auto_venda` TINYINT(1) NOT NULL DEFAULT 0 AFTER `impressora_largura_mm`",
+        ]);
         $logs[] = "[ok] tabela fiscal_config";
         if ($verbose) echo "[ok] tabela fiscal_config\n";
 

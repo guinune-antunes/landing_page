@@ -953,7 +953,7 @@ document.addEventListener('DOMContentLoaded', function() {
             clientModal.querySelector('.close-modal-btn').addEventListener('click', () => clientModal.style.display = 'none');
             clientModal.querySelector('.cancel-btn').addEventListener('click', () => clientModal.style.display = 'none');
 
-            addClientBtn.addEventListener('click', () => {
+            const abrirModalNovoCliente = () => {
                 editingClientId = null; 
                 modalTitle.textContent = 'Novo Cliente';
                 clientForm.reset();
@@ -965,7 +965,19 @@ document.addEventListener('DOMContentLoaded', function() {
                 PetCrmSelect2.sync('#pet-species');
                 PetCrmSelect2.sync('#pet-breed');
                 clientModal.style.display = 'flex';
-            });
+                setTimeout(() => {
+                    const inpNome = document.getElementById('client-name');
+                    if (inpNome) inpNome.focus();
+                }, 80);
+            };
+
+            addClientBtn.addEventListener('click', abrirModalNovoCliente);
+
+            // Se veio redirecionado do PDV (novo_cliente_pdv=1), abre automaticamente o modal de Novo Cliente
+            const urlParamsCli = new URLSearchParams(window.location.search);
+            if (urlParamsCli.get('novo_cliente_pdv') === '1') {
+                abrirModalNovoCliente();
+            }
 
             const petSpeciesSelect = document.getElementById('pet-species');
             const petBreedSelect = document.getElementById('pet-breed');
@@ -1076,8 +1088,17 @@ document.addEventListener('DOMContentLoaded', function() {
                     })
                     .then(res => res.json())
                     .then(result => {
-                        alert(result.message);
-                        if (result.success) location.reload();
+                        if (result.success) {
+                            const paramsRet = new URLSearchParams(window.location.search);
+                            if ((paramsRet.get('novo_cliente_pdv') === '1' || paramsRet.get('retorno') === 'vendas.php') && result.cliente_id) {
+                                window.location.href = 'vendas.php?cliente_id=' + encodeURIComponent(result.cliente_id) + '&restaurar_carrinho=1';
+                                return;
+                            }
+                            alert(result.message);
+                            location.reload();
+                        } else {
+                            alert(result.message || 'Erro ao salvar cliente.');
+                        }
                     }).catch(err => { console.error('Fetch error:', err); alert('Erro de comunicação.'); });
             });
 
@@ -1205,8 +1226,43 @@ document.addEventListener('DOMContentLoaded', function() {
         const btnPrintThermal = document.getElementById('btn-print-thermal');
         const btnPrintA4 = document.getElementById('btn-print-a4');
 
-        // --- FUNÇÕES AUXILIARES DO CARRINHO ---
+        // --- FUNÇÕES AUXILIARES DO CARRINHO & FLUXO DE CADASTRO NO PDV ---
         let crmPreviewTimer = null;
+        let clienteRecusouCadastroNestaVenda = false;
+        let ultimaVendaConcluida = null;
+
+        // Salva os produtos escaneados no PDV e redireciona para a tela de cadastro de cliente
+        window.irParaCadastroClientePdv = function() {
+            const formaPagEl = document.getElementById('forma-pagamento');
+            const rascunho = {
+                carrinho: carrinho,
+                desconto: descontoInput ? descontoInput.value : '0.00',
+                forma_pagamento: formaPagEl ? formaPagEl.value : 'Dinheiro',
+                ts: Date.now()
+            };
+            try {
+                sessionStorage.setItem('petcrm_pdv_draft', JSON.stringify(rascunho));
+            } catch (e) {}
+            window.location.href = 'clientes.php?novo_cliente_pdv=1&retorno=vendas.php';
+        };
+
+        window.manterClienteNaoIdentificadoPdv = function() {
+            clienteRecusouCadastroNestaVenda = true;
+            if (pdvClienteSelect) {
+                pdvClienteSelect.value = '';
+                PetCrmSelect2.sync(pdvClienteSelect, '');
+            }
+            agendarPreviewCrm();
+        };
+
+        function temPromocaoOuBeneficioNoCarrinho(data) {
+            if (!data || !data.success) return false;
+            const temPromoAplicavel = data.promocoes && Array.isArray(data.promocoes.aplicaveis) && data.promocoes.aplicaveis.length > 0;
+            const temPromoPendenteId = data.promocoes && Array.isArray(data.promocoes.pendentes_identificacao) && data.promocoes.pendentes_identificacao.length > 0;
+            const temRegraModular = Array.isArray(data.regras_modulares) && data.regras_modulares.length > 0;
+            return !!(data.elegivel || temPromoAplicavel || temPromoPendenteId || temRegraModular);
+        }
+
         function renderizarResumoCrmBox(boxEl, data) {
             if (!boxEl || !data || !data.success) return;
             const linhas = [];
@@ -1249,6 +1305,25 @@ document.addEventListener('DOMContentLoaded', function() {
             if (descTotalCrm > 0) {
                 linhas.push(`<div style="margin-top:4px;padding-top:4px;border-top:1px dashed #99f6e4;font-weight:700;color:#065f46;">Total Estimado c/ Descontos CRM: R$ ${parseFloat(data.total_liquido || 0).toFixed(2).replace('.', ',')}</div>`);
             }
+
+            // Se a venda se encaixa em promoção e o cliente ainda não está cadastrado/selecionado, oferece ação rápida
+            const cliAtual = pdvClienteSelect ? (pdvClienteSelect.value || '') : '';
+            if (boxEl.id === 'pdv-crm-live-preview' && !cliAtual && temPromocaoOuBeneficioNoCarrinho(data)) {
+                if (!clienteRecusouCadastroNestaVenda) {
+                    linhas.push(`
+                        <div style="margin-top:6px;padding-top:6px;border-top:1px dashed #99f6e4;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <span style="color:#b45309;font-weight:700;">🪪 Cliente não cadastrado! Deseja cadastrar?</span>
+                            <div style="display:flex;gap:5px;">
+                                <button type="button" onclick="window.irParaCadastroClientePdv()" style="background:#0d9488;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:0.73rem;font-weight:700;cursor:pointer;"><i class="fas fa-user-plus"></i> Sim, Cadastrar</button>
+                                <button type="button" onclick="window.manterClienteNaoIdentificadoPdv()" style="background:#e2e8f0;color:#334155;border:none;border-radius:6px;padding:4px 8px;font-size:0.73rem;font-weight:600;cursor:pointer;">Não Identificado</button>
+                            </div>
+                        </div>
+                    `);
+                } else {
+                    linhas.push(`<div style="margin-top:4px;font-size:0.73rem;color:#64748b;">👤 Cliente mantido como <strong>Não Identificado</strong> (<a href="javascript:void(0)" onclick="window.irParaCadastroClientePdv()" style="color:#0d9488;font-weight:700;">Cadastrar agora</a>)</div>`);
+                }
+            }
+
             boxEl.innerHTML = linhas.join('');
             boxEl.style.display = 'block';
         }
@@ -1324,6 +1399,12 @@ document.addEventListener('DOMContentLoaded', function() {
         window.adicionarServicoCatalogo = function(id, nome, preco) { adicionarItem(id, nome, preco, 'servico'); };
         window.adicionarServicoAvulso = function(nome, preco) { const idTemp = -Date.now(); adicionarItem(idTemp, nome, preco, 'servico'); };
         window.removerItem = function(index) { carrinho.splice(index, 1); atualizarInterface(); };
+        window.limparCarrinho = function() {
+            carrinho = [];
+            clienteRecusouCadastroNestaVenda = false;
+            descontoInput.value = "0.00";
+            atualizarInterface();
+        };
 
         // --- EVENTOS DE VENDAS ---
 
@@ -1394,40 +1475,30 @@ document.addEventListener('DOMContentLoaded', function() {
             btnCancelar.addEventListener('click', function() {
                 if(confirm('Limpar venda?')) {
                     carrinho = [];
+                    clienteRecusouCadastroNestaVenda = false;
                     descontoInput.value = "0.00";
                     atualizarInterface();
                 }
             });
         }
 
-        // --- ELEMENTOS DOS MODAIS DE FIDELIZAÇÃO E WHATSAPP ---
+        // --- ELEMENTOS DOS MODAIS DE FIDELIZAÇÃO, IMPRESSORA E WHATSAPP ---
         const modalFidelidadePdv = document.getElementById('modal-fidelidade-pdv');
         const modalSucessoPdv = document.getElementById('modal-sucesso-pdv');
         const pdvClienteSelect = document.getElementById('pdv-cliente');
         const pdvFidWhatsapp = document.getElementById('pdv-fid-whatsapp');
         const pdvFidNome = document.getElementById('pdv-fid-nome');
-        const pdvBoxNomeCliente = document.getElementById('pdv-box-nome-cliente');
         const btnFecharModalFid = document.getElementById('btn-fechar-modal-fid');
         const btnPdvRecusarFid = document.getElementById('btn-pdv-recusar-fid');
+        const btnPdvIrCadastro = document.getElementById('btn-pdv-ir-cadastro-cliente');
         const btnPdvConfirmarFid = document.getElementById('btn-pdv-confirmar-fid');
         const btnNovoAtendimento = document.getElementById('btn-novo-atendimento');
         const btnPrintCupomSucesso = document.getElementById('btn-print-cupom-sucesso');
+        const btnAtalhoNovoCliente = document.getElementById('btn-pdv-novo-cliente-atalho');
 
-        // Máscara de Telefone WhatsApp: (00) 00000-0000
-        if (pdvFidWhatsapp) {
-            pdvFidWhatsapp.addEventListener('input', function(e) {
-                let v = e.target.value.replace(/\D/g, '');
-                if (v.length > 11) v = v.substring(0, 11);
-                if (v.length > 10) {
-                    v = v.replace(/^(\d{2})(\d{5})(\d{4})$/, '($1) $2-$3');
-                } else if (v.length > 5) {
-                    v = v.replace(/^(\d{2})(\d{4})(\d{0,4})$/, '($1) $2-$3');
-                } else if (v.length > 2) {
-                    v = v.replace(/^(\d{2})(\d{0,5})$/, '($1) $2');
-                } else if (v.length > 0) {
-                    v = v.replace(/^(\d*)$/, '($1');
-                }
-                e.target.value = v;
+        if (btnAtalhoNovoCliente) {
+            btnAtalhoNovoCliente.addEventListener('click', function() {
+                window.irParaCadastroClientePdv();
             });
         }
 
@@ -1442,31 +1513,141 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (pdvFidWhatsapp && opt && opt.dataset.telefone !== undefined) {
                     pdvFidWhatsapp.value = opt.dataset.telefone;
                 }
+                if (this.value) {
+                    clienteRecusouCadastroNestaVenda = false;
+                }
                 agendarPreviewCrm();
             });
         }
 
-        if (pdvFidWhatsapp) {
-            pdvFidWhatsapp.addEventListener('blur', function() {
-                if (modalFidelidadePdv && modalFidelidadePdv.style.display === 'flex' && carrinho.length > 0) {
-                    const cliId = pdvClienteSelect.value || null;
-                    const descManual = parseFloat(descontoInput.value.replace(',', '.')) || 0;
-                    fetch('api_fidelidade.php?acao=verificar_regras_carrinho', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            itens: carrinho,
-                            cliente_id: cliId,
-                            cliente_whatsapp: this.value.trim(),
-                            desconto_manual: descManual
-                        })
-                    })
-                    .then(r => r.json())
-                    .then(data => {
-                        const listaModal = document.getElementById('pdv-fid-lista-beneficios');
-                        renderizarResumoCrmBox(listaModal, data);
-                    })
-                    .catch(() => {});
+        // Restaura rascunho do carrinho caso tenha voltado da tela de Cadastro de Cliente (clientes.php?novo_cliente_pdv=1)
+        const urlParamsPdv = new URLSearchParams(window.location.search);
+        if (urlParamsPdv.get('nao_identificado') === '1') {
+            clienteRecusouCadastroNestaVenda = true;
+        }
+        try {
+            const draftRaw = sessionStorage.getItem('petcrm_pdv_draft');
+            if (draftRaw && (urlParamsPdv.get('restaurar_carrinho') === '1' || urlParamsPdv.get('cliente_id'))) {
+                const draft = JSON.parse(draftRaw);
+                if (draft && Array.isArray(draft.carrinho) && draft.carrinho.length > 0) {
+                    carrinho = draft.carrinho;
+                    if (descontoInput && draft.desconto !== undefined) {
+                        descontoInput.value = draft.desconto;
+                    }
+                    const fpEl = document.getElementById('forma-pagamento');
+                    if (fpEl && draft.forma_pagamento) {
+                        fpEl.value = draft.forma_pagamento;
+                        PetCrmSelect2.sync(fpEl);
+                    }
+                }
+                sessionStorage.removeItem('petcrm_pdv_draft');
+                if (urlParamsPdv.get('cliente_id') && pdvClienteSelect) {
+                    pdvClienteSelect.value = urlParamsPdv.get('cliente_id');
+                    PetCrmSelect2.sync(pdvClienteSelect, urlParamsPdv.get('cliente_id'));
+                }
+                atualizarInterface();
+            }
+        } catch (e) {}
+
+        // Máscara e atualização dinâmica do link de WhatsApp da Nota Fiscal no modal de sucesso
+        const inputWhatsSucesso = document.getElementById('sucesso-input-whatsapp');
+        const btnWhatsSucesso = document.getElementById('btn-enviar-whatsapp-sucesso');
+
+        function atualizarLinkWhatsappNotaFiscal() {
+            if (!btnWhatsSucesso || !ultimaVendaConcluida) return;
+            const textoMsg = (ultimaVendaConcluida.fiscal && ultimaVendaConcluida.fiscal.whatsapp_texto)
+                ? ultimaVendaConcluida.fiscal.whatsapp_texto
+                : ((ultimaVendaConcluida.fidelidade && ultimaVendaConcluida.fidelidade.whatsapp_texto) ? ultimaVendaConcluida.fidelidade.whatsapp_texto : '');
+            let fone = inputWhatsSucesso ? inputWhatsSucesso.value.replace(/\D/g, '') : '';
+            if (fone.length > 0 && fone.length <= 11 && fone.substring(0, 2) !== '55') {
+                fone = '55' + fone;
+            }
+            if (fone.length >= 10) {
+                btnWhatsSucesso.href = 'https://api.whatsapp.com/send?phone=' + fone + '&text=' + encodeURIComponent(textoMsg);
+            } else {
+                btnWhatsSucesso.href = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(textoMsg);
+            }
+        }
+
+        if (inputWhatsSucesso) {
+            inputWhatsSucesso.addEventListener('input', function(e) {
+                let v = e.target.value.replace(/\D/g, '');
+                if (v.length > 11) v = v.substring(0, 11);
+                if (v.length > 10) {
+                    v = v.replace(/^(\d{2})(\d{5})(\d{4})$/, '($1) $2-$3');
+                } else if (v.length > 5) {
+                    v = v.replace(/^(\d{2})(\d{4})(\d{0,4})$/, '($1) $2-$3');
+                } else if (v.length > 2) {
+                    v = v.replace(/^(\d{2})(\d{0,5})$/, '($1) $2');
+                } else if (v.length > 0) {
+                    v = v.replace(/^(\d*)$/, '($1');
+                }
+                e.target.value = v;
+                atualizarLinkWhatsappNotaFiscal();
+            });
+        }
+
+        if (btnWhatsSucesso) {
+            btnWhatsSucesso.addEventListener('click', function(e) {
+                atualizarLinkWhatsappNotaFiscal();
+            });
+        }
+
+        // Função de Impressão Direta na Impressora Configurada (Sem abrir janelas ou popups)
+        function dispararImpressaoDiretaNota(vendaId, mostrarCupomExpandido = false) {
+            const statusBox = document.getElementById('sucesso-print-status');
+            const previewPre = document.getElementById('sucesso-cupom-preview');
+            if (!vendaId) return;
+
+            if (btnPrintCupomSucesso) {
+                btnPrintCupomSucesso.disabled = true;
+                btnPrintCupomSucesso.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Enviando p/ Impressora...';
+            }
+
+            fetch('api_fiscal.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    acao: 'imprimir_direto_nota',
+                    venda_id: vendaId
+                })
+            })
+            .then(r => r.json())
+            .then(resP => {
+                if (statusBox) {
+                    if (resP.success) {
+                        statusBox.style.background = 'rgba(16, 185, 129, 0.14)';
+                        statusBox.style.color = '#10b981';
+                        statusBox.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+                        statusBox.innerHTML = `
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <span>🖨️ <strong>${resP.message}</strong></span>
+                                <button type="button" onclick="const p=document.getElementById('sucesso-cupom-preview');if(p)p.style.display=(p.style.display==='none'?'block':'none');" style="background:none;border:1px solid currentColor;color:inherit;border-radius:6px;padding:2px 8px;font-size:0.72rem;font-weight:700;cursor:pointer;">Ver Cupom 80mm</button>
+                            </div>
+                        `;
+                        statusBox.style.display = 'block';
+                        if (previewPre && resP.cupom_texto) {
+                            previewPre.textContent = resP.cupom_texto;
+                            previewPre.style.display = mostrarCupomExpandido ? 'block' : 'none';
+                        }
+                    } else {
+                        statusBox.style.background = 'rgba(239, 68, 68, 0.14)';
+                        statusBox.style.color = '#ef4444';
+                        statusBox.innerHTML = '⚠️ ' + (resP.message || 'Falha ao comunicar com a impressora.');
+                        statusBox.style.display = 'block';
+                    }
+                }
+            })
+            .catch(() => {
+                if (statusBox) {
+                    statusBox.innerHTML = '⚠️ Erro de comunicação ao enviar nota para o spooler.';
+                    statusBox.style.display = 'block';
+                }
+            })
+            .finally(() => {
+                if (btnPrintCupomSucesso) {
+                    btnPrintCupomSucesso.disabled = false;
+                    btnPrintCupomSucesso.innerHTML = '<i class="fas fa-print"></i> Imprimir Nota Direto';
                 }
             });
         }
@@ -1497,8 +1678,9 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(res => res.json())
             .then(res => {
                 if (res.success) {
-                    // Limpa carrinho da tela
+                    ultimaVendaConcluida = res;
                     carrinho = [];
+                    clienteRecusouCadastroNestaVenda = false;
                     descontoInput.value = "0.00";
                     atualizarInterface();
 
@@ -1523,21 +1705,58 @@ document.addEventListener('DOMContentLoaded', function() {
                                     : (d.status === 'contingencia_offline' ? '⚡ Contingência Offline' : '⚠️ Retida na Fila Fiscal');
                                 return `<strong>${d.modelo} #${d.numero_nota}</strong> (${stLabel})`;
                             }).join(' &bull; ');
-                            fiscalInfoEl.style.background = res.fiscal.tem_pendencia ? '#fffbeb' : '#f0f9ff';
-                            fiscalInfoEl.style.color = res.fiscal.tem_pendencia ? '#b45309' : '#0369a1';
-                            fiscalInfoEl.style.borderColor = res.fiscal.tem_pendencia ? '#fde68a' : '#bae6fd';
-                            fiscalInfoEl.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>🧾 <strong>Motor Fiscal:</strong> ${tags}</span><a href="fiscal.php" style="color:inherit;text-decoration:underline;font-weight:700;">Abrir Cockpit</a></div>`;
+                            fiscalInfoEl.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>🧾 <strong>Nota Fiscal:</strong> ${tags}</span><a href="fiscal.php" style="color:inherit;text-decoration:underline;font-weight:700;">Abrir Cockpit</a></div>`;
                             fiscalInfoEl.style.display = 'block';
                         } else {
                             fiscalInfoEl.style.display = 'none';
                         }
                     }
 
-                    // Se participou de fidelidade e gerou dados de WhatsApp
+                    // Limpa ou popula status de impressão automática
+                    const statusPrintEl = document.getElementById('sucesso-print-status');
+                    const previewCupomEl = document.getElementById('sucesso-cupom-preview');
+                    if (statusPrintEl) statusPrintEl.style.display = 'none';
+                    if (previewCupomEl) previewCupomEl.style.display = 'none';
+
+                    if (res.fiscal && res.fiscal.impressora && res.fiscal.impressora.nome) {
+                        const impCfgEl = document.getElementById('sucesso-nome-impressora-cfg');
+                        if (impCfgEl) impCfgEl.textContent = res.fiscal.impressora.nome;
+                    }
+
+                    if (res.fiscal && res.fiscal.impressao_automatica && res.fiscal.impressao_automatica.success) {
+                        const ia = res.fiscal.impressao_automatica;
+                        if (statusPrintEl) {
+                            statusPrintEl.innerHTML = `
+                                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                                    <span>🖨️ <strong>${ia.message}</strong></span>
+                                    <button type="button" onclick="const p=document.getElementById('sucesso-cupom-preview');if(p)p.style.display=(p.style.display==='none'?'block':'none');" style="background:none;border:1px solid currentColor;color:inherit;border-radius:6px;padding:2px 8px;font-size:0.72rem;font-weight:700;cursor:pointer;">Ver Cupom 80mm</button>
+                                </div>
+                            `;
+                            statusPrintEl.style.display = 'block';
+                        }
+                        if (previewCupomEl && ia.cupom_texto) {
+                            previewCupomEl.textContent = ia.cupom_texto;
+                        }
+                    }
+
+                    // Preenche WhatsApp para envio da Nota Fiscal (sempre disponível)
+                    const boxWhats = document.getElementById('sucesso-box-whatsapp');
+                    if (boxWhats) boxWhats.style.display = 'block';
+                    if (inputWhatsSucesso) {
+                        const foneInicial = (res.fiscal && res.fiscal.cliente_telefone)
+                            ? res.fiscal.cliente_telefone
+                            : ((res.fidelidade && res.fidelidade.telefone) ? res.fidelidade.telefone : '');
+                        inputWhatsSucesso.value = foneInicial;
+                        inputWhatsSucesso.dispatchEvent(new Event('input'));
+                    }
+                    atualizarLinkWhatsappNotaFiscal();
+
+                    document.getElementById('sucesso-venda-num').textContent = res.venda_id;
+                    document.getElementById('sucesso-venda-total').textContent = 'R$ ' + valorPagoReal.toFixed(2).replace('.', ',');
+
+                    // Se participou de fidelidade
                     if (res.fidelidade && res.fidelidade.participou) {
                         const fid = res.fidelidade;
-                        document.getElementById('sucesso-venda-num').textContent = res.venda_id;
-                        document.getElementById('sucesso-venda-total').textContent = 'R$ ' + valorPagoReal.toFixed(2).replace('.', ',');
                         document.getElementById('sucesso-cli-nome').textContent = fid.cliente_nome;
 
                         let extraProg = '';
@@ -1549,25 +1768,10 @@ document.addEventListener('DOMContentLoaded', function() {
                         const badgeSelos = document.getElementById('sucesso-badge-selos');
                         if (fid.recompensa_desbloqueada) {
                             badgeSelos.textContent = '🎉 RECOMPENSA LIBERADA!';
-                            badgeSelos.style.background = '#dcfce7';
-                            badgeSelos.style.color = '#15803d';
                         } else {
                             badgeSelos.textContent = '✓ CRM Atualizado';
-                            badgeSelos.style.background = '#fef3c7';
-                            badgeSelos.style.color = '#b45309';
                         }
 
-                        // Configura botão do WhatsApp
-                        const btnWhats = document.getElementById('btn-enviar-whatsapp-sucesso');
-                        const boxWhats = document.getElementById('sucesso-box-whatsapp');
-                        if (fid.whatsapp_url) {
-                            btnWhats.href = fid.whatsapp_url;
-                            boxWhats.style.display = 'block';
-                        } else {
-                            boxWhats.style.display = 'none';
-                        }
-
-                        // Configura link do cartão virtual
                         const btnCartao = document.getElementById('btn-ver-cartao-sucesso');
                         if (fid.cartao_url) {
                             btnCartao.href = fid.cartao_url;
@@ -1577,17 +1781,12 @@ document.addEventListener('DOMContentLoaded', function() {
                         }
 
                         document.getElementById('sucesso-box-fidelidade').style.display = 'block';
-                        modalSucessoPdv.style.display = 'flex';
                     } else {
-                        // Venda comum sem fidelidade
-                        document.getElementById('sucesso-venda-num').textContent = res.venda_id;
-                        document.getElementById('sucesso-venda-total').textContent = 'R$ ' + valorPagoReal.toFixed(2).replace('.', ',');
                         document.getElementById('sucesso-box-fidelidade').style.display = 'none';
-                        document.getElementById('sucesso-box-whatsapp').style.display = 'none';
                         document.getElementById('btn-ver-cartao-sucesso').style.display = 'none';
-                        modalSucessoPdv.style.display = 'flex';
                     }
 
+                    modalSucessoPdv.style.display = 'flex';
                     pdvClienteSelect.value = "";
                     PetCrmSelect2.sync(pdvClienteSelect);
                 } else {
@@ -1604,29 +1803,16 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         }
 
-        // Finalizar Venda com Checagem Automática de Fidelidade
+        // Finalizar Venda: se houver promoção ativa e o cliente não estiver cadastrado, pergunta se quer cadastrar
         btnFinalizar.addEventListener('click', function() {
             if (carrinho.length === 0) { alert('Carrinho vazio!'); return; }
 
             const opt = pdvClienteSelect.selectedOptions[0];
             const clienteId = pdvClienteSelect.value || null;
             const descManual = parseFloat(descontoInput.value.replace(',', '.')) || 0;
+            const telClienteSel = (opt && opt.dataset.telefone) ? opt.dataset.telefone : '';
+            const nomeClienteSel = (opt && opt.dataset.nome) ? opt.dataset.nome : '';
 
-            // Pré-preenche WhatsApp se o cliente já tiver cadastrado
-            if (pdvFidWhatsapp) {
-                pdvFidWhatsapp.value = (opt && opt.dataset.telefone) ? opt.dataset.telefone : '';
-            }
-            if (pdvBoxNomeCliente && pdvFidNome) {
-                if (!clienteId) {
-                    pdvBoxNomeCliente.style.display = 'block';
-                    pdvFidNome.value = '';
-                } else {
-                    pdvBoxNomeCliente.style.display = 'none';
-                    pdvFidNome.value = opt ? (opt.dataset.nome || '') : '';
-                }
-            }
-
-            // Verifica se o carrinho é elegível para fidelidade e promoções
             fetch('api_fidelidade.php?acao=verificar_regras_carrinho', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1638,58 +1824,64 @@ document.addEventListener('DOMContentLoaded', function() {
             })
             .then(res => res.json())
             .then(data => {
-                if (data.success && data.elegivel && modalFidelidadePdv) {
+                const elegivelPromoOuFid = temPromocaoOuBeneficioNoCarrinho(data);
+
+                // Se a venda se encaixa em alguma promoção/benefício E o cliente não está cadastrado/identificado
+                if (elegivelPromoOuFid && !clienteId && !clienteRecusouCadastroNestaVenda && modalFidelidadePdv) {
                     const regra = (data.regras && data.regras.length > 0) ? data.regras[0] : null;
-                    const promo = (data.promocoes && data.promocoes.aplicaveis && data.promocoes.aplicaveis.length > 0) ? data.promocoes.aplicaveis[0] : null;
+                    const promo = (data.promocoes && data.promocoes.aplicaveis && data.promocoes.aplicaveis.length > 0)
+                        ? data.promocoes.aplicaveis[0]
+                        : ((data.promocoes && data.promocoes.pendentes_identificacao && data.promocoes.pendentes_identificacao.length > 0) ? data.promocoes.pendentes_identificacao[0] : null);
                     const nomeRegraEl = document.getElementById('pdv-fid-nome-regra');
                     const beneficioEl = document.getElementById('pdv-fid-beneficio');
                     const badgeMetaEl = document.getElementById('pdv-fid-badge-meta');
                     const bannerEl = document.getElementById('pdv-fid-banner');
                     const listaModalEl = document.getElementById('pdv-fid-lista-beneficios');
 
-                    if (regra) {
+                    if (promo) {
+                        if (nomeRegraEl) nomeRegraEl.textContent = promo.titulo;
+                        if (beneficioEl) beneficioEl.textContent = `Desconto promocional de ${promo.desconto_percentual || ''}% disponível para esta compra!`;
+                        if (badgeMetaEl) badgeMetaEl.textContent = promo.desconto_valor ? `-R$ ${parseFloat(promo.desconto_valor).toFixed(2).replace('.', ',')}` : 'Promoção Ativa';
+                    } else if (regra) {
                         if (nomeRegraEl) nomeRegraEl.textContent = regra.nome_regra || 'Cartão Fidelidade Pet VIP';
-                        if (beneficioEl) beneficioEl.textContent = regra.beneficio ? ('Benefício: ' + regra.beneficio + ' (' + (regra.status_label || '') + ')') : 'Ganhe selos especiais nesta compra!';
-                        if (badgeMetaEl) badgeMetaEl.textContent = regra.meta > 0 ? (`${regra.progresso_depois || 1} de ${regra.meta}`) : (regra.status_label || 'Regra Ativa');
+                        if (beneficioEl) beneficioEl.textContent = regra.beneficio ? ('Benefício: ' + regra.beneficio) : 'Ganhe selos e descontos especiais nesta compra!';
+                        if (badgeMetaEl) badgeMetaEl.textContent = regra.meta > 0 ? (`${regra.progresso_depois || 1} de ${regra.meta}`) : 'Regra Ativa';
                         if (bannerEl && regra.cor_hex) {
                             bannerEl.style.background = `linear-gradient(135deg, ${regra.cor_hex}, ${regra.cor_secundaria || '#2c3e50'})`;
                         }
-                    } else if (promo) {
-                        if (nomeRegraEl) nomeRegraEl.textContent = promo.titulo;
-                        if (beneficioEl) beneficioEl.textContent = `Desconto de ${promo.desconto_percentual}% aplicado automaticamente no PDV!`;
-                        if (badgeMetaEl) badgeMetaEl.textContent = `-R$ ${parseFloat(promo.desconto_valor || 0).toFixed(2).replace('.', ',')}`;
-                    } else {
-                        if (nomeRegraEl) nomeRegraEl.textContent = 'Política de Promoções / CRM';
-                        if (beneficioEl) beneficioEl.textContent = 'Veja abaixo os detalhes e bloqueios de reentrada para este cliente.';
-                        if (badgeMetaEl) badgeMetaEl.textContent = 'Verificação CRM';
                     }
 
                     renderizarResumoCrmBox(listaModalEl, data);
                     modalFidelidadePdv.style.display = 'flex';
                 } else {
-                    // Não tem regra ativa aplicável, finaliza direto
-                    executarFinalizacaoVenda(false, '', '');
+                    // Se o cliente já está cadastrado/selecionado (ou já optou por não se cadastrar), finaliza direto!
+                    executarFinalizacaoVenda(!!(clienteId && elegivelPromoOuFid), telClienteSel, nomeClienteSel);
                 }
             })
             .catch(err => {
-                // Se falhar a verificação, finaliza sem travar o operador de caixa
-                console.warn('Erro ao verificar fidelidade:', err);
-                executarFinalizacaoVenda(false, '', '');
+                console.warn('Erro ao verificar promoção/fidelidade:', err);
+                executarFinalizacaoVenda(!!clienteId, telClienteSel, nomeClienteSel);
             });
         });
 
-        // Eventos dos botões do Modal de Fidelidade
+        // Eventos dos botões do Modal de Pergunta de Cadastro do Cliente
+        if (btnPdvIrCadastro && modalFidelidadePdv) {
+            btnPdvIrCadastro.addEventListener('click', function() {
+                modalFidelidadePdv.style.display = 'none';
+                window.irParaCadastroClientePdv();
+            });
+        }
+
         if (btnPdvConfirmarFid && modalFidelidadePdv) {
             btnPdvConfirmarFid.addEventListener('click', function() {
-                const whats = pdvFidWhatsapp ? pdvFidWhatsapp.value.trim() : '';
-                const nome = pdvFidNome ? pdvFidNome.value.trim() : '';
                 modalFidelidadePdv.style.display = 'none';
-                executarFinalizacaoVenda(true, whats, nome);
+                window.irParaCadastroClientePdv();
             });
         }
 
         if (btnPdvRecusarFid && modalFidelidadePdv) {
             btnPdvRecusarFid.addEventListener('click', function() {
+                clienteRecusouCadastroNestaVenda = true;
                 modalFidelidadePdv.style.display = 'none';
                 executarFinalizacaoVenda(false, '', '');
             });
@@ -1701,7 +1893,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         }
 
-        // Eventos do Modal de Sucesso
+        // Eventos do Modal de Sucesso (Nova Venda & Impressão Direta sem abrir janelas)
         if (btnNovoAtendimento && modalSucessoPdv) {
             btnNovoAtendimento.addEventListener('click', function() {
                 modalSucessoPdv.style.display = 'none';
@@ -1711,7 +1903,75 @@ document.addEventListener('DOMContentLoaded', function() {
 
         if (btnPrintCupomSucesso) {
             btnPrintCupomSucesso.addEventListener('click', function() {
-                window.print();
+                const vendaIdAtual = ultimaVendaConcluida ? ultimaVendaConcluida.venda_id : 0;
+                dispararImpressaoDiretaNota(vendaIdAtual, false);
+            });
+        }
+
+        // Modal de Configuração da Impressora Térmica do PDV
+        const modalConfigImpressora = document.getElementById('modal-config-impressora-pdv');
+        const btnAbrirCfgImp = document.getElementById('btn-abrir-config-impressora');
+        const btnTrocarImpSucesso = document.getElementById('btn-trocar-impressora-sucesso');
+        const btnFecharCfgImp = document.getElementById('btn-fechar-config-impressora');
+        const btnCancelarCfgImp = document.getElementById('btn-cancelar-config-impressora');
+        const formCfgImp = document.getElementById('form-config-impressora-pdv');
+        const selCfgImpNome = document.getElementById('cfg-pdv-impressora-nome');
+
+        if (selCfgImpNome) {
+            selCfgImpNome.addEventListener('change', function() {
+                const opt = this.selectedOptions[0];
+                if (opt) {
+                    const camEl = document.getElementById('cfg-pdv-impressora-caminho');
+                    const largEl = document.getElementById('cfg-pdv-impressora-largura');
+                    if (camEl && opt.dataset.caminho) camEl.value = opt.dataset.caminho;
+                    if (largEl && opt.dataset.largura) {
+                        largEl.value = opt.dataset.largura;
+                        PetCrmSelect2.sync(largEl);
+                    }
+                }
+            });
+        }
+
+        if (btnAbrirCfgImp && modalConfigImpressora) {
+            btnAbrirCfgImp.addEventListener('click', () => modalConfigImpressora.style.display = 'flex');
+        }
+        if (btnTrocarImpSucesso && modalConfigImpressora) {
+            btnTrocarImpSucesso.addEventListener('click', () => modalConfigImpressora.style.display = 'flex');
+        }
+        if (btnFecharCfgImp && modalConfigImpressora) {
+            btnFecharCfgImp.addEventListener('click', () => modalConfigImpressora.style.display = 'none');
+        }
+        if (btnCancelarCfgImp && modalConfigImpressora) {
+            btnCancelarCfgImp.addEventListener('click', () => modalConfigImpressora.style.display = 'none');
+        }
+        if (formCfgImp && modalConfigImpressora) {
+            formCfgImp.addEventListener('submit', function(e) {
+                e.preventDefault();
+                const payload = {
+                    acao: 'salvar_impressora_pdv',
+                    impressora_nome: document.getElementById('cfg-pdv-impressora-nome').value,
+                    impressora_caminho: document.getElementById('cfg-pdv-impressora-caminho').value,
+                    impressora_largura_mm: document.getElementById('cfg-pdv-impressora-largura').value,
+                    impressora_auto_venda: document.getElementById('cfg-pdv-impressora-auto').checked ? 1 : 0
+                };
+                fetch('api_fiscal.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                })
+                .then(r => r.json())
+                .then(d => {
+                    if (d.success) {
+                        const lblSucesso = document.getElementById('sucesso-nome-impressora-cfg');
+                        if (lblSucesso) lblSucesso.textContent = d.impressora_nome;
+                        const badgeTopo = document.getElementById('badge-impressora-topo');
+                        if (badgeTopo) badgeTopo.textContent = d.impressora_largura_mm + 'mm';
+                        modalConfigImpressora.style.display = 'none';
+                        alert(d.message);
+                    } else {
+                        alert(d.message || 'Erro ao salvar impressora.');
+                    }
+                });
             });
         }
 

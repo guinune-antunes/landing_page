@@ -110,7 +110,17 @@ try {
     }
 
     $pdo->commit();
-    echo json_encode(['success' => true, 'message' => $msg]);
+    echo json_encode([
+        'success'    => true,
+        'message'    => $msg,
+        'cliente_id' => (int)$cliente_id,
+        'cliente'    => [
+            'id'            => (int)$cliente_id,
+            'nome_completo' => $cliente['nome_completo'],
+            'telefone'      => $cliente['telefone'] ?? '',
+            'cpf'           => $cliente['cpf'] ?? '',
+        ],
+    ]);
 
 } catch (Exception $e) {
     $pdo->rollBack();
