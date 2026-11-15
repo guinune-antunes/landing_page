@@ -1,0 +1,34 @@
+================================================
+VITTAPET HOSPITAL & MEGA STORE - JARDINS - UNIDA
+  CNPJ: 12.345.678/0001-95 IE: 110.042.490.114
+  DANFSE - NOTA FISCAL DE SERVICOS ELETRONICA
+                IM: 4.589.201-8
+------------------------------------------------
+ITEM  DESCRICAO
+QTD x VL.UNIT         CFOP/NCM         VL.TOTAL
+------------------------------------------------
+001  Banho Completo & Hidratação (Porte M/G)
+1 UN x R$ 95,00 (LC:05.08)              R$ 95,00
+002  Tosa Higiênica + Corte de Unhas
+2 UN x R$ 55,00 (LC:05.08)             R$ 110,00
+003  Consulta Veterinária Geral
+1 UN x R$ 150,00 (LC:05.08)            R$ 150,00
+004  Consulta Especializada - Dermatologia
+1 UN x R$ 220,00 (LC:05.08)            R$ 220,00
+005  Tosa da Raça / Tosa Bebê Especial
+1 UN x R$ 130,00 (LC:05.08)            R$ 130,00
+------------------------------------------------
+SUBTOTAL: R$ 705,00
+VALOR TOTAL: R$ 705,00
+FORMA PAGAMENTO: Cartão Crédito
+------------------------------------------------
+CONSUMIDOR: Consumidor Final Não Identificado
+------------------------------------------------
+NFSE No 2025 Serie RPS - Emissao: 14/11/2026 02:34:31
+AMBIENTE: HOMOLOGACAO | STATUS: AUTORIZADA
+PROTOCOLO: PM-20261114-002025
+COD. VERIFICACAO RPS: 3C1738E0
+------------------------------------------------
+Tributos (Lei 12.741/EC 132): ICMS R$ 0,00 | ISS R$ 17,63
+Reforma Tributaria: IBS R$ 6,35 | CBS R$ 0,71
+================================================
