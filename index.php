@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="pt-BR" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
@@ -274,7 +274,7 @@
 
                 <div class="hero-frame mt-12 reveal">
                     <div class="relative">
-                        <video controls preload="metadata" poster="img/templeat.jfif" playsinline>
+                        <video controls preload="metadata" poster="img/hero-clinica.jpg" playsinline>
                             <source src="./crmpet.mp4" type="video/mp4">
                             Seu navegador não suporta a tag de vídeo.
                         </video>
@@ -309,7 +309,7 @@
                     <!-- Agenda -->
                     <div class="tab-panel active lg:grid-cols-2 gap-8 items-center" id="tab-agenda" role="tabpanel">
                         <div class="relative rounded-3xl overflow-hidden min-h-[280px]">
-                            <img src="img/indicadoresedashboards.jpeg" alt="Painel de agendamentos do PetCRM" class="w-full h-full object-cover absolute inset-0" loading="lazy">
+                            <img src="img/recepcao-agenda.jpg" alt="Recepção de clínica veterinária atendendo tutora e cachorro" class="w-full h-full object-cover absolute inset-0" loading="lazy">
                             <div class="chip-float glass bottom-4 left-4"><span class="icon-badge !w-9 !h-9 !rounded-xl"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3M4 11h16M5 5h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z"/></svg></span><span><strong class="block">Agenda do dia</strong>Banho, consulta e vacina</span></div>
                         </div>
                         <div class="space-y-5 lg:pl-4">
@@ -326,7 +326,7 @@
                     <!-- PDV -->
                     <div class="tab-panel lg:grid-cols-2 gap-8 items-center" id="tab-pdv" role="tabpanel">
                         <div class="relative rounded-3xl overflow-hidden min-h-[280px]">
-                            <img src="img/templeat.jfif" alt="Atendimento e caixa PetCRM" class="w-full h-full object-cover absolute inset-0" loading="lazy">
+                            <img src="img/pdv-balcao.jpg" alt="Caixa de pet shop com leitor de código de barras e impressora de cupom" class="w-full h-full object-cover absolute inset-0" loading="lazy">
                             <div class="chip-float glass bottom-4 left-4"><span class="icon-badge !w-9 !h-9 !rounded-xl"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 2l1.5 4M3 6h18l-2 12H5L3 6zm6 14a1 1 0 100 2 1 1 0 000-2zm8 0a1 1 0 100 2 1 1 0 000-2z"/></svg></span><span><strong class="block">Venda concluída</strong>Nota enviada no WhatsApp</span></div>
                         </div>
                         <div class="space-y-5 lg:pl-4">
@@ -343,7 +343,7 @@
                     <!-- Estoque -->
                     <div class="tab-panel lg:grid-cols-2 gap-8 items-center" id="tab-estoque" role="tabpanel">
                         <div class="relative rounded-3xl overflow-hidden min-h-[280px]">
-                            <img src="img/gestaoinventario.jpeg" alt="Controle de estoque veterinário" class="w-full h-full object-cover absolute inset-0" loading="lazy">
+                            <img src="img/estoque-organizado.jpg" alt="Estoque organizado de pet shop sendo conferido em tablet" class="w-full h-full object-cover absolute inset-0" loading="lazy">
                             <div class="chip-float glass bottom-4 left-4"><span class="icon-badge !w-9 !h-9 !rounded-xl"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10"/></svg></span><span><strong class="block">Alerta de validade</strong>Lotes próximos do vencimento</span></div>
                         </div>
                         <div class="space-y-5 lg:pl-4">
@@ -438,7 +438,7 @@
 
                 <div class="grid grid-cols-1 md:grid-cols-6 gap-4 lg:gap-5 auto-rows-auto">
                     <article class="card md:col-span-2 md:row-span-2 relative overflow-hidden min-h-[360px] reveal">
-                        <img src="img/templeat.jfif" alt="Veterinária com gato usando o PetCRM" class="absolute inset-0 w-full h-full object-cover" loading="lazy">
+                        <img src="img/consulta-gato.jpg" alt="Veterinária examinando um gato em consulta" class="absolute inset-0 w-full h-full object-cover" loading="lazy">
                         <div class="absolute inset-0 bg-gradient-to-t from-pet-ink via-pet-ink/40 to-transparent"></div>
                         <div class="absolute bottom-0 p-6 text-white">
                             <span class="eyebrow mb-3">Clínica</span>
@@ -477,7 +477,7 @@
                             <p class="text-sm">Alterne entre unidades, compare resultados e transfira estoque com aprovação por alçada.</p>
                         </div>
                         <div class="rounded-2xl overflow-hidden border border-pet-line">
-                            <img src="img/gestaousuarios.jpeg" alt="Gestão de equipe e unidades" class="w-full h-full object-cover" loading="lazy">
+                            <img src="img/equipe-gestao.jpg" alt="Equipe da clínica analisando resultados no notebook" class="w-full h-full object-cover" loading="lazy">
                         </div>
                     </article>
                 </div>
@@ -510,7 +510,7 @@
 
                 <div class="grid lg:grid-cols-5 gap-5">
                     <div class="lg:col-span-3 card overflow-hidden relative min-h-[360px] reveal">
-                        <img src="img/gestaoinventario.jpeg" alt="Sistema PetCRM em uso" class="absolute inset-0 w-full h-full object-cover" loading="lazy">
+                        <img src="img/hero-clinica.jpg" alt="Veterinária com tablet atendendo um golden retriever" class="absolute inset-0 w-full h-full object-cover object-right" loading="lazy">
                         <div class="absolute inset-0 bg-gradient-to-t from-pet-ink/90 via-transparent to-transparent"></div>
                         <div class="absolute bottom-0 p-7 text-white max-w-md">
                             <h3 class="text-2xl font-extrabold mb-2">Tecnologia blindada, dados protegidos</h3>
