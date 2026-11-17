@@ -436,8 +436,9 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-6 gap-4 lg:gap-5 auto-rows-auto">
-                    <article class="card md:col-span-2 md:row-span-2 relative overflow-hidden min-h-[360px] reveal">
+                <div class="grid grid-cols-1 md:grid-cols-6 gap-4 lg:gap-5">
+                    <!-- Linha 1-2: foto alta + 2 cards; abaixo deles, card largo com foto -->
+                    <article class="card md:col-span-2 md:row-span-2 relative overflow-hidden min-h-[380px] reveal">
                         <img src="img/consulta-gato.jpg" alt="Veterinária examinando um gato em consulta" class="absolute inset-0 w-full h-full object-cover" loading="lazy">
                         <div class="absolute inset-0 bg-gradient-to-t from-pet-ink via-pet-ink/40 to-transparent"></div>
                         <div class="absolute bottom-0 p-6 text-white">
@@ -462,7 +463,20 @@
                         </div>
                     </article>
 
-                    <article class="card md:col-span-2 p-7 flex flex-col justify-between min-h-[200px] reveal" style="transition-delay:.15s">
+                    <article class="card md:col-span-4 overflow-hidden grid sm:grid-cols-2 reveal" style="transition-delay:.15s">
+                        <div class="p-7 sm:p-8 flex flex-col justify-center">
+                            <span class="eyebrow mb-4 self-start">Gestão multiunidade</span>
+                            <h3 class="text-2xl font-extrabold text-white leading-snug mb-3">Matriz e filiais sob o mesmo comando</h3>
+                            <p class="text-sm">Alterne entre unidades, compare resultados e transfira estoque com aprovação por alçada.</p>
+                        </div>
+                        <div class="relative min-h-[240px]">
+                            <img src="img/equipe-gestao.jpg" alt="Equipe da clínica analisando resultados no notebook" class="absolute inset-0 w-full h-full object-cover object-center" loading="lazy">
+                            <div class="absolute inset-0 bg-gradient-to-r from-pet-surface/70 via-transparent to-transparent hidden sm:block"></div>
+                        </div>
+                    </article>
+
+                    <!-- Linha 3: dois cards completando as 6 colunas -->
+                    <article class="card md:col-span-3 p-7 flex flex-col justify-between min-h-[200px] reveal" style="transition-delay:.05s">
                         <span class="icon-badge"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></span>
                         <div>
                             <h3 class="text-lg font-extrabold text-white leading-snug mb-2">Fechamento do mês sem susto</h3>
@@ -470,14 +484,11 @@
                         </div>
                     </article>
 
-                    <article class="card md:col-span-4 p-7 sm:p-8 grid sm:grid-cols-2 gap-6 items-center reveal" style="transition-delay:.2s">
+                    <article class="card md:col-span-3 p-7 flex flex-col justify-between min-h-[200px] reveal" style="transition-delay:.1s">
+                        <span class="icon-badge"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10"/></svg></span>
                         <div>
-                            <span class="eyebrow mb-4">Gestão multiunidade</span>
-                            <h3 class="text-2xl font-extrabold text-white leading-snug mb-3">Matriz e filiais sob o mesmo comando</h3>
-                            <p class="text-sm">Alterne entre unidades, compare resultados e transfira estoque com aprovação por alçada.</p>
-                        </div>
-                        <div class="rounded-2xl overflow-hidden border border-pet-line">
-                            <img src="img/equipe-gestao.jpg" alt="Equipe da clínica analisando resultados no notebook" class="w-full h-full object-cover" loading="lazy">
+                            <h3 class="text-lg font-extrabold text-white leading-snug mb-2">Estoque sem perda por vencimento</h3>
+                            <p class="text-sm">Alertas de validade e entrada por XML atualizando estoque e contas a pagar.</p>
                         </div>
                     </article>
                 </div>
