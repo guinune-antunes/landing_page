@@ -123,9 +123,9 @@ $clientes = $stmt_clientes->fetchAll();
                                     <td><?php echo htmlspecialchars($cliente['telefone']); ?></td>
                                     <td><?php echo htmlspecialchars($cliente['email']); ?></td>
                                     <td>
-                                        <div class="action-buttons">
-                                            <a href="relatorio_crm.php?cliente_id=<?php echo (int)$cliente['id']; ?>" class="btn-icon" style="color:#0284c7;text-decoration:none;" title="Relatório CRM 360° & Histórico">
-                                                <i class="fas fa-chart-pie"></i>
+                                        <div class="action-buttons" style="display:flex;align-items:center;gap:6px;">
+                                            <a href="relatorio_crm.php?cliente_id=<?php echo (int)$cliente['id']; ?>" class="btn btn-sm" style="background:rgba(13,148,136,0.14);color:#0d9488;border:1px solid rgba(13,148,136,0.35);border-radius:8px;padding:5px 10px;font-size:0.76rem;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;gap:5px;" title="Abrir Linha do Tempo de Compras, Pontuação & Dossiê 360°">
+                                                <i class="fas fa-stream"></i> Timeline & CRM
                                             </a>
                                             <button class="btn-icon btn-edit" data-id="<?php echo $cliente['id']; ?>" title="Editar">
                                                 <i class="fas fa-pencil-alt"></i>

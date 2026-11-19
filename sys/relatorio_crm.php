@@ -901,6 +901,9 @@ include 'includes/_head.php';
                         <i class="fas fa-award"></i> Regras & Ofertas
                     </a>
                     <?php if ($cliente): ?>
+                        <a href="relatorio_crm.php" class="btn btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+                            <i class="fas fa-arrow-left"></i> Voltar ao Panorama & Gráficos
+                        </a>
                         <a href="relatorio_crm.php?cliente_id=<?php echo (int)$cliente['id']; ?>&data_inicio=<?php echo urlencode($data_inicio); ?>&data_fim=<?php echo urlencode($data_fim); ?>&tipo_evento=<?php echo urlencode($tipo_evento); ?>&export=csv"
                            class="btn" style="background:#0f766e;color:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
                             <i class="fas fa-file-csv"></i> Exportar CSV
@@ -1445,9 +1448,6 @@ include 'includes/_head.php';
                 </div>
 
             <?php else: ?>
-                <!-- TIMELINE INTERATIVA DE COMPRAS & PONTUAÇÃO POR ATIVIDADES NO PANORAMA GERAL -->
-                <?php include __DIR__ . '/views/crm_timeline_pontuacao_view.php'; ?>
-
                 <!-- PANORAMA GERAL DE CLIENTES NO CRM (ANTES DE SELECIONAR UM CLIENTE ESPECÍFICO) -->
                 <?php include __DIR__ . '/views/relatorio_crm_panorama_view.php'; ?>
             <?php endif; ?>
