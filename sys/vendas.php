@@ -3,12 +3,17 @@ require_once 'includes/verifica_login.php';
 require_once 'conexao.php';
 require_once __DIR__ . '/includes/unidades.php';
 require_once __DIR__ . '/includes/motor_fiscal.php';
+require_once __DIR__ . '/includes/motor_fidelidade.php';
 
 // Confirma a loja
 $id_loja = $_SESSION['instituicao_id'] ?? null;
 if (!$id_loja) {
     die("Sessão expirada. Faça login novamente.");
 }
+
+$id_loja_fid_pdv = obterInstituicaoFidelidade($pdo, (int)$id_loja);
+$cfgAtividadesPdv = crmObterConfigPontuacaoAtividades($pdo, (int)$id_loja_fid_pdv);
+$isGestorPdv = in_array($_SESSION['usuario_cargo'] ?? '', ['Gerente', 'Admin'], true);
 
 $cfgFiscalPdv = fiscalObterConfigLoja($pdo, (int)$id_loja);
 $impressorasPdv = fiscalListarImpressorasSistema();
@@ -213,6 +218,33 @@ $servicosCatalogo = $stServPdv->fetchAll(PDO::FETCH_ASSOC);
                             <button type="button" id="btn-pdv-novo-cliente-atalho" title="Cadastrar Novo Cliente e voltar para esta venda" style="background: #0d9488; color: #fff; border: none; border-radius: 8px; padding: 8px 11px; cursor: pointer; font-weight: 700; font-size: 0.8rem; white-space: nowrap;">
                                 <i class="fas fa-user-plus"></i>
                             </button>
+                        </div>
+
+                        <!-- BÔNUS DE PONTUAÇÃO POR ATIVIDADE / RESPOSTA DO CLIENTE (VALORES DEFINIDOS PELO GESTOR) -->
+                        <div id="pdv-box-atividades-pontos" style="margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.30); display: <?php echo $cliente_selecionado > 0 ? 'block' : 'none'; ?>;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px;">
+                                <span style="font-size: 0.72rem; font-weight: 800; color: #b45309; text-transform: uppercase; letter-spacing: 0.3px;">
+                                    <i class="fas fa-star" style="color: #f59e0b;"></i> Pontos por Resposta / Atividade
+                                </span>
+                                <span style="font-size: 0.68rem; color: #64748b; font-weight: 600;">
+                                    <i class="fas fa-lock" style="font-size: 0.62rem;"></i> Valores definidos pelo Gestor
+                                    <?php if ($isGestorPdv): ?>
+                                        · <a href="relatorio_crm.php?abrir_config_pontos=1" style="color: #0d9488; font-weight: 700; text-decoration: underline;">Configurar</a>
+                                    <?php endif; ?>
+                                </span>
+                            </div>
+                            <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+                                <?php foreach (($cfgAtividadesPdv['atividades_operador'] ?? []) as $codAt => $atCfg):
+                                    if (empty($atCfg['ativo']) || (int)$atCfg['pontos'] <= 0) continue;
+                                ?>
+                                    <label class="pdv-pill-atividade" style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 99px; font-size: 0.71rem; font-weight: 700; background: var(--bg-widget, #ffffff); border: 1px solid var(--border-color, #cbd5e1); color: var(--text-dark, #1e293b); cursor: pointer; user-select: none; transition: all 0.18s ease;">
+                                        <input type="checkbox" class="chk-pdv-atividade-pts" value="<?php echo htmlspecialchars($codAt); ?>" data-pontos="<?php echo (int)$atCfg['pontos']; ?>" data-rotulo="<?php echo htmlspecialchars($atCfg['rotulo']); ?>" style="margin: 0; accent-color: #0d9488;">
+                                        <i class="<?php echo htmlspecialchars($atCfg['icone']); ?>" style="color: <?php echo htmlspecialchars($atCfg['cor']); ?>;"></i>
+                                        <span><?php echo htmlspecialchars($atCfg['rotulo']); ?></span>
+                                        <strong style="color: #d97706;">+<?php echo (int)$atCfg['pontos']; ?> pts</strong>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
                         </div>
                     </div>
 

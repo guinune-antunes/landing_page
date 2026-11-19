@@ -346,6 +346,8 @@ try {
             'total_liquido'         => $eval['total_liquido'],
             'cashback_gerado'       => $eval['cashback_gerado'],
             'pontos_gerados'        => $eval['pontos_gerados'],
+            'detalhe_pontos'        => $eval['detalhe_pontos'] ?? null,
+            'config_pontuacao'      => $eval['config_pontuacao'] ?? null,
             'promocoes'             => $eval['promocoes'],
             'regras'                => $eval['regras'],
             'regras_modulares'      => $eval['regras_modulares'],
@@ -840,6 +842,52 @@ try {
         }
 
         echo json_encode(['success' => true, 'clientes' => $clientes, 'results' => $resultsS2]);
+        exit;
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // CONFIGURAÇÃO E CONCESSÃO DE PONTUAÇÃO POR ATIVIDADES (DEFINIDO PELO GESTOR)
+    // ════════════════════════════════════════════════════════════════════════
+    if ($acao === 'obter_config_pontuacao_atividades') {
+        $cfgAtiv = crmObterConfigPontuacaoAtividades($pdo, (int)$id_loja_fid);
+        echo json_encode(['success' => true, 'config' => $cfgAtiv]);
+        exit;
+    }
+
+    if ($acao === 'salvar_config_pontuacao_atividades') {
+        $cargoAtual = $_SESSION['usuario_cargo'] ?? '';
+        if (!in_array($cargoAtual, ['Gerente', 'Admin'], true)) {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Acesso restrito: somente o Gestor (Gerente/Admin) pode definir os valores de pontuação por atividade.'
+            ]);
+            exit;
+        }
+        $params = !empty($inputData) ? $inputData : $_POST;
+        $novaCfg = crmSalvarConfigPontuacaoAtividades($pdo, (int)$id_loja_fid, $params);
+        echo json_encode([
+            'success' => true,
+            'message' => 'Tabela de pontuação por atividades salva pelo Gestor com sucesso!',
+            'config'  => $novaCfg,
+        ]);
+        exit;
+    }
+
+    if ($acao === 'conceder_pontos_atividade_cliente') {
+        $params = !empty($inputData) ? $inputData : $_POST;
+        $cliId = (int)($params['cliente_id'] ?? 0);
+        $codAtiv = trim((string)($params['codigo_atividade'] ?? ''));
+        $vendaId = !empty($params['venda_id']) ? (int)$params['venda_id'] : null;
+        $obsExtra = trim((string)($params['observacao'] ?? ''));
+
+        if ($cliId <= 0 || $codAtiv === '') {
+            echo json_encode(['success' => false, 'message' => 'Selecione um cliente cadastrado e a atividade realizada.']);
+            exit;
+        }
+        $operador = $_SESSION['usuario_nome'] ?? 'Operador';
+        $resPts = crmConcederPontosAtividadeCliente($pdo, (int)$id_loja_fid, $cliId, $codAtiv, $operador, $vendaId, $obsExtra);
+        echo json_encode($resPts);
         exit;
     }
 

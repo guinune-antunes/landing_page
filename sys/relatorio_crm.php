@@ -1102,6 +1102,9 @@ include 'includes/_head.php';
                     </div>
                 </div>
 
+                <!-- 0. TIMELINE INTERATIVA DE COMPRAS & PONTUAÇÃO POR ATIVIDADES (ESTILO CHEVRON) -->
+                <?php include __DIR__ . '/views/crm_timeline_pontuacao_view.php'; ?>
+
                 <!-- 1. REGRAS MODULARES, CICLOS E POLÍTICAS DE REENTRADA -->
                 <div class="crm-section-card">
                     <div class="crm-section-title">
@@ -1442,6 +1445,9 @@ include 'includes/_head.php';
                 </div>
 
             <?php else: ?>
+                <!-- TIMELINE INTERATIVA DE COMPRAS & PONTUAÇÃO POR ATIVIDADES NO PANORAMA GERAL -->
+                <?php include __DIR__ . '/views/crm_timeline_pontuacao_view.php'; ?>
+
                 <!-- PANORAMA GERAL DE CLIENTES NO CRM (ANTES DE SELECIONAR UM CLIENTE ESPECÍFICO) -->
                 <?php include __DIR__ . '/views/relatorio_crm_panorama_view.php'; ?>
             <?php endif; ?>

@@ -613,7 +613,14 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
             $condVal = (float)($r['condicao_valor'] ?? 0);
 
             if ($condTipo === 'dia_semana') {
-                $diasAtivos = json_decode($r['dias_semana_ativos'] ?? '[]', true) ?: [];
+                $rawDias = json_decode($r['dias_semana_ativos'] ?? '[]', true);
+                if (!is_array($rawDias)) {
+                    $numMap = ['0' => 'dom', '1' => 'seg', '2' => 'ter', '3' => 'qua', '4' => 'qui', '5' => 'sex', '6' => 'sab', '7' => 'dom'];
+                    $strD = trim((string)($r['dias_semana_ativos'] ?? ''));
+                    $diasAtivos = $strD !== '' ? [($numMap[$strD] ?? $strD)] : [];
+                } else {
+                    $diasAtivos = $rawDias;
+                }
                 if (!empty($diasAtivos) && !in_array($hojeDia, $diasAtivos, true)) {
                     $regrasBloqueadas[] = [
                         'id' => (int)$r['id'],
@@ -872,6 +879,52 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
         $descontoTotalCalculado = round($descontoPromos + $descontoFidelidadeTotal + $cashbackUtilizado + max(0.0, $descontoManual), 2);
         $totalLiquido = max(0.0, round($subtotalBruto - $descontoTotalCalculado, 2));
 
+        // 4. Pontuação Automática por Atividades do Cliente Cadastrado + Respostas Marcadas pelo Operador
+        $cfgAtiv = crmObterConfigPontuacaoAtividades($pdo, $idLojaFid, $cfg);
+        $ptsValorCompra = 0;
+        $ptsBonusCompra = 0;
+        $ptsAtividadesOperador = 0;
+        $atividadesAplicadas = [];
+
+        if ($clienteId && $clienteId > 0 && !empty($cfgAtiv['ativo'])) {
+            $reaisPorPonto = max(0.1, (float)($cfgAtiv['reais_por_ponto'] ?? 10.0));
+            $ptsValorCompra = (int)floor($totalLiquido / $reaisPorPonto);
+            $ptsBonusCompra = max(0, (int)($cfgAtiv['pts_compra_concluida'] ?? 15));
+
+            $codigosMarcados = [];
+            if (!empty($opcoes['atividades_resposta']) && is_array($opcoes['atividades_resposta'])) {
+                $codigosMarcados = array_values(array_unique(array_map('strval', $opcoes['atividades_resposta'])));
+            }
+            $mapaAtivOp = $cfgAtiv['atividades_operador'] ?? [];
+            foreach ($codigosMarcados as $codAtiv) {
+                if (isset($mapaAtivOp[$codAtiv]) && !empty($mapaAtivOp[$codAtiv]['ativo'])) {
+                    $pAtiv = max(0, (int)($mapaAtivOp[$codAtiv]['pontos'] ?? 0));
+                    if ($pAtiv > 0) {
+                        $ptsAtividadesOperador += $pAtiv;
+                        $atividadesAplicadas[] = [
+                            'codigo' => $codAtiv,
+                            'rotulo' => $mapaAtivOp[$codAtiv]['rotulo'],
+                            'pontos' => $pAtiv,
+                            'icone'  => $mapaAtivOp[$codAtiv]['icone'] ?? 'fas fa-star',
+                        ];
+                    }
+                }
+            }
+        }
+
+        $pontosRegrasModulares = (int)$pontosTotais;
+        $pontosTotais = $pontosRegrasModulares + $ptsValorCompra + $ptsBonusCompra + $ptsAtividadesOperador;
+
+        $detalhePontos = [
+            'pts_valor_compra'        => $ptsValorCompra,
+            'pts_bonus_compra'        => $ptsBonusCompra,
+            'pts_regras_modulares'    => $pontosRegrasModulares,
+            'pts_atividades_operador' => $ptsAtividadesOperador,
+            'atividades_aplicadas'    => $atividadesAplicadas,
+            'total_pontos'            => (int)$pontosTotais,
+            'reais_por_ponto'         => (float)($cfgAtiv['reais_por_ponto'] ?? 10.0),
+        ];
+
         return [
             'subtotal_bruto'         => $subtotalBruto,
             'desconto_promocao'      => round($descontoPromos, 2),
@@ -882,6 +935,7 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
             'total_liquido'          => $totalLiquido,
             'cashback_gerado'        => round($cashbackTotal, 2),
             'pontos_gerados'         => (int)$pontosTotais,
+            'detalhe_pontos'         => $detalhePontos,
             'promocoes'              => $promoEval,
             'regras'                 => $regrasParaModal,
             'regras_modulares'       => $regrasElegiveis,
@@ -897,6 +951,7 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
             'cliente'                => $clienteInfo,
             'aniversario_mes'        => $aniversarioEsteMes,
             'config'                 => $cfg,
+            'config_pontuacao'       => $cfgAtiv,
         ];
     }
 }
@@ -1044,6 +1099,41 @@ if (!function_exists('crmExecutarBeneficiosVenda')) {
             $pdo->prepare("INSERT INTO fidelidade_transacoes (instituicao_id, cliente_id, venda_id, tipo, quantidade, valor_recompensa, descricao, usuario_operador, data_transacao)
                            VALUES (?, ?, ?, 'resgate_cashback', 1, ?, ?, ?, ?)")
                 ->execute([$idLojaFid, $clienteId, $vendaId, $cashbackUtilizado, "Abatimento com carteira Cashback na venda #{$vendaId}", $operador, $agoraSql]);
+        }
+
+        // 2B. Registra transações de Pontos por Compra e Bônus de Atividade / Resposta marcados pelo Operador
+        $detPts = $eval['detalhe_pontos'] ?? [];
+        $ptsBaseCompra = (int)($detPts['pts_valor_compra'] ?? 0) + (int)($detPts['pts_bonus_compra'] ?? 0);
+        if ($ptsBaseCompra > 0) {
+            $pdo->prepare("INSERT INTO fidelidade_transacoes (instituicao_id, cliente_id, venda_id, tipo, quantidade, valor_recompensa, descricao, usuario_operador, data_transacao)
+                           VALUES (?, ?, ?, 'acumulo_pontos', ?, 0, ?, ?, ?)")
+                ->execute([
+                    $idLojaFid,
+                    $clienteId,
+                    $vendaId,
+                    $ptsBaseCompra,
+                    "Pontuação de compra cadastrada (+{$ptsBaseCompra} pts: " . (int)($detPts['pts_valor_compra'] ?? 0) . " pts valor + " . (int)($detPts['pts_bonus_compra'] ?? 0) . " pts bônus de compra — Venda #{$vendaId})",
+                    $operador,
+                    $agoraSql
+                ]);
+        }
+        if (!empty($detPts['atividades_aplicadas']) && is_array($detPts['atividades_aplicadas'])) {
+            foreach ($detPts['atividades_aplicadas'] as $atAp) {
+                $ptsAt = (int)($atAp['pontos'] ?? 0);
+                if ($ptsAt > 0) {
+                    $pdo->prepare("INSERT INTO fidelidade_transacoes (instituicao_id, cliente_id, venda_id, tipo, quantidade, valor_recompensa, descricao, usuario_operador, data_transacao)
+                                   VALUES (?, ?, ?, 'acumulo_pontos', ?, 0, ?, ?, ?)")
+                        ->execute([
+                            $idLojaFid,
+                            $clienteId,
+                            $vendaId,
+                            $ptsAt,
+                            "Bônus de Atividade ({$atAp['rotulo']}): +{$ptsAt} pts concedidos pelo operador na Venda #{$vendaId}",
+                            $operador,
+                            $agoraSql
+                        ]);
+                }
+            }
         }
 
         // 3. Executa e atualiza estado das Regras Modulares (respeitando política de reentrada)
@@ -1227,5 +1317,260 @@ if (!function_exists('crmResgatarRegraModularBalcao')) {
             'ciclos_completados'  => $novosCiclos,
             'bloqueado_reentrada' => (bool)$bloquear,
         ];
+    }
+}
+
+if (!function_exists('crmObterConfigPontuacaoAtividades')) {
+    /**
+     * Retorna a tabela de pontuação por atividades do cliente no sistema e bônus de resposta
+     * que o operador pode conceder no PDV. Os valores são definidos exclusivamente pelo Gestor.
+     */
+    function crmObterConfigPontuacaoAtividades(PDO $pdo, int $idLojaFid, ?array $cfg = null): array {
+        if ($cfg === null) {
+            $st = $pdo->prepare("SELECT * FROM fidelidade_config WHERE instituicao_id = ? LIMIT 1");
+            $st->execute([$idLojaFid]);
+            $cfg = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+        }
+
+        $jsonAcel = !empty($cfg['regras_aceleradores']) ? json_decode((string)$cfg['regras_aceleradores'], true) : [];
+        if (!is_array($jsonAcel)) {
+            $jsonAcel = [];
+        }
+
+        $reaisPorPonto = isset($jsonAcel['reais_por_ponto_atividade']) && (float)$jsonAcel['reais_por_ponto_atividade'] > 0
+            ? (float)$jsonAcel['reais_por_ponto_atividade']
+            : (isset($cfg['reais_por_ponto']) && (float)$cfg['reais_por_ponto'] > 0 ? (float)$cfg['reais_por_ponto'] : 10.0);
+
+        $padraoAtividades = [
+            'respondeu_whatsapp' => [
+                'codigo' => 'respondeu_whatsapp',
+                'rotulo' => 'Respondeu WhatsApp / Contato CRM',
+                'icone'  => 'fab fa-whatsapp',
+                'cor'    => '#22c55e',
+                'pontos' => 25,
+                'ativo'  => true,
+            ],
+            'retorno_campanha' => [
+                'codigo' => 'retorno_campanha',
+                'rotulo' => 'Veio por Lembrete / Reposição CRM',
+                'icone'  => 'fas fa-bullhorn',
+                'cor'    => '#0ea5e9',
+                'pontos' => 35,
+                'ativo'  => true,
+            ],
+            'avaliou_atendimento' => [
+                'codigo' => 'avaliou_atendimento',
+                'rotulo' => 'Respondeu Pesquisa / Avaliou Atendimento',
+                'icone'  => 'fas fa-star',
+                'cor'    => '#f59e0b',
+                'pontos' => 30,
+                'ativo'  => true,
+            ],
+            'atualizou_dados_pet' => [
+                'codigo' => 'atualizou_dados_pet',
+                'rotulo' => 'Atualizou Peso / Ficha do Pet',
+                'icone'  => 'fas fa-paw',
+                'cor'    => '#14b8a6',
+                'pontos' => 20,
+                'ativo'  => true,
+            ],
+            'indicou_tutor' => [
+                'codigo' => 'indicou_tutor',
+                'rotulo' => 'Indicou Novo Cliente / Tutor',
+                'icone'  => 'fas fa-user-friends',
+                'cor'    => '#8b5cf6',
+                'pontos' => 60,
+                'ativo'  => true,
+            ],
+        ];
+
+        $salvas = isset($jsonAcel['atividades_operador']) && is_array($jsonAcel['atividades_operador'])
+            ? $jsonAcel['atividades_operador']
+            : [];
+
+        foreach ($padraoAtividades as $k => &$item) {
+            if (isset($salvas[$k]) && is_array($salvas[$k])) {
+                if (isset($salvas[$k]['pontos'])) {
+                    $item['pontos'] = max(0, (int)$salvas[$k]['pontos']);
+                }
+                if (!empty($salvas[$k]['rotulo'])) {
+                    $item['rotulo'] = trim((string)$salvas[$k]['rotulo']);
+                }
+                if (isset($salvas[$k]['ativo'])) {
+                    $item['ativo'] = (bool)$salvas[$k]['ativo'];
+                }
+            }
+        }
+        unset($item);
+
+        return [
+            'ativo'                     => !isset($jsonAcel['pontuacao_atividades_ativa']) || (bool)$jsonAcel['pontuacao_atividades_ativa'],
+            'reais_por_ponto'           => $reaisPorPonto,
+            'pts_compra_concluida'      => isset($jsonAcel['pts_compra_concluida']) ? max(0, (int)$jsonAcel['pts_compra_concluida']) : 15,
+            'pts_primeira_compra'       => isset($jsonAcel['pts_primeira_compra']) ? max(0, (int)$jsonAcel['pts_primeira_compra']) : 50,
+            'pts_agendamento_concluido' => isset($jsonAcel['pts_agendamento_concluido']) ? max(0, (int)$jsonAcel['pts_agendamento_concluido']) : 30,
+            'pts_reposicao_racao'       => isset($jsonAcel['pts_reposicao_racao']) ? max(0, (int)$jsonAcel['pts_reposicao_racao']) : 40,
+            'atividades_operador'       => $padraoAtividades,
+        ];
+    }
+
+    /**
+     * Salva a configuração de pontuação por atividades definida pelo Gestor (Gerente/Admin).
+     */
+    function crmSalvarConfigPontuacaoAtividades(PDO $pdo, int $idLojaFid, array $input): array {
+        $st = $pdo->prepare("SELECT * FROM fidelidade_config WHERE instituicao_id = ? LIMIT 1");
+        $st->execute([$idLojaFid]);
+        $cfg = $st->fetch(PDO::FETCH_ASSOC);
+
+        $jsonAcel = ($cfg && !empty($cfg['regras_aceleradores'])) ? (json_decode((string)$cfg['regras_aceleradores'], true) ?: []) : [];
+        $atual = crmObterConfigPontuacaoAtividades($pdo, $idLojaFid, $cfg ?: []);
+
+        $reaisPorPonto = isset($input['reais_por_ponto']) && (float)$input['reais_por_ponto'] > 0
+            ? round((float)$input['reais_por_ponto'], 2)
+            : $atual['reais_por_ponto'];
+
+        $jsonAcel['pontuacao_atividades_ativa'] = !isset($input['ativo']) || !empty($input['ativo']);
+        $jsonAcel['reais_por_ponto_atividade']  = $reaisPorPonto;
+        $jsonAcel['pts_compra_concluida']       = isset($input['pts_compra_concluida']) ? max(0, (int)$input['pts_compra_concluida']) : $atual['pts_compra_concluida'];
+        $jsonAcel['pts_primeira_compra']        = isset($input['pts_primeira_compra']) ? max(0, (int)$input['pts_primeira_compra']) : $atual['pts_primeira_compra'];
+        $jsonAcel['pts_agendamento_concluido']  = isset($input['pts_agendamento_concluido']) ? max(0, (int)$input['pts_agendamento_concluido']) : $atual['pts_agendamento_concluido'];
+        $jsonAcel['pts_reposicao_racao']        = isset($input['pts_reposicao_racao']) ? max(0, (int)$input['pts_reposicao_racao']) : $atual['pts_reposicao_racao'];
+
+        $ativOut = $atual['atividades_operador'];
+        if (!empty($input['atividades_operador']) && is_array($input['atividades_operador'])) {
+            foreach ($ativOut as $cod => &$at) {
+                if (isset($input['atividades_operador'][$cod])) {
+                    $inAt = $input['atividades_operador'][$cod];
+                    if (is_array($inAt)) {
+                        if (isset($inAt['pontos'])) {
+                            $at['pontos'] = max(0, (int)$inAt['pontos']);
+                        }
+                        if (!empty($inAt['rotulo'])) {
+                            $at['rotulo'] = trim((string)$inAt['rotulo']);
+                        }
+                        if (isset($inAt['ativo'])) {
+                            $at['ativo'] = !empty($inAt['ativo']);
+                        }
+                    } else {
+                        $at['pontos'] = max(0, (int)$inAt);
+                    }
+                }
+            }
+            unset($at);
+        }
+        $jsonAcel['atividades_operador'] = $ativOut;
+        $jsonStr = json_encode($jsonAcel, JSON_UNESCAPED_UNICODE);
+
+        if ($cfg) {
+            $pdo->prepare("UPDATE fidelidade_config SET reais_por_ponto = ?, regras_aceleradores = ? WHERE instituicao_id = ?")
+                ->execute([$reaisPorPonto, $jsonStr, $idLojaFid]);
+        } else {
+            $pdo->prepare("INSERT INTO fidelidade_config (instituicao_id, reais_por_ponto, regras_aceleradores) VALUES (?, ?, ?)")
+                ->execute([$idLojaFid, $reaisPorPonto, $jsonStr]);
+        }
+
+        return crmObterConfigPontuacaoAtividades($pdo, $idLojaFid);
+    }
+
+    /**
+     * Concede pontos a um cliente cadastrado com base em uma atividade/resposta pré-definida pelo Gestor.
+     */
+    function crmConcederPontosAtividadeCliente(
+        PDO $pdo,
+        int $idLojaFid,
+        int $clienteId,
+        string $codigoAtividade,
+        string $operador,
+        ?int $vendaId = null,
+        string $obsExtra = ''
+    ): array {
+        $cfgAtiv = crmObterConfigPontuacaoAtividades($pdo, $idLojaFid);
+        $mapa = $cfgAtiv['atividades_operador'] ?? [];
+
+        $rotulo = '';
+        $pontos = 0;
+        if (isset($mapa[$codigoAtividade])) {
+            $rotulo = $mapa[$codigoAtividade]['rotulo'];
+            $pontos = (int)$mapa[$codigoAtividade]['pontos'];
+        } elseif ($codigoAtividade === 'agendamento_concluido') {
+            $rotulo = 'Comparecimento em Agendamento Clínico / Estética';
+            $pontos = (int)$cfgAtiv['pts_agendamento_concluido'];
+        } elseif ($codigoAtividade === 'reposicao_racao') {
+            $rotulo = 'Reposição Nutricional no Prazo (CRM)';
+            $pontos = (int)$cfgAtiv['pts_reposicao_racao'];
+        }
+
+        if ($pontos <= 0) {
+            return ['success' => false, 'message' => 'Atividade inválida ou com pontuação zerada pelo gestor.'];
+        }
+
+        $agoraSql = date('Y-m-d H:i:s');
+        $stCf = $pdo->prepare("SELECT id, pontos_acumulados FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ? LIMIT 1");
+        $stCf->execute([$idLojaFid, $clienteId]);
+        $cf = $stCf->fetch(PDO::FETCH_ASSOC);
+
+        if ($cf) {
+            $novosPontos = (int)$cf['pontos_acumulados'] + $pontos;
+            $pdo->prepare("UPDATE cliente_fidelidade SET pontos_acumulados = ?, ultimo_acesso = ? WHERE id = ?")
+                ->execute([$novosPontos, $agoraSql, $cf['id']]);
+        } else {
+            $novosPontos = $pontos;
+            $pdo->prepare("INSERT INTO cliente_fidelidade (instituicao_id, cliente_id, selos_atuais, ciclos_completados, pontos_acumulados, saldo_cashback, tier_atual, total_gasto_historico, ultimo_acesso)
+                           VALUES (?, ?, 0, 0, ?, 0.00, 'Bronze', 0.00, ?)")
+                ->execute([$idLojaFid, $clienteId, $novosPontos, $agoraSql]);
+        }
+
+        if ($vendaId && $vendaId > 0) {
+            $pdo->prepare("UPDATE vendas SET pontos_gerados = pontos_gerados + ? WHERE id = ? AND cliente_id = ?")
+                ->execute([$pontos, $vendaId, $clienteId]);
+        }
+
+        $desc = "Pontos por Atividade ({$rotulo}): +{$pontos} pts" . ($obsExtra !== '' ? " — {$obsExtra}" : '') . ($vendaId ? " (Venda #{$vendaId})" : '');
+        $pdo->prepare("INSERT INTO fidelidade_transacoes (instituicao_id, cliente_id, venda_id, tipo, quantidade, valor_recompensa, descricao, usuario_operador, data_transacao)
+                       VALUES (?, ?, ?, 'acumulo_pontos', ?, 0, ?, ?, ?)")
+            ->execute([$idLojaFid, $clienteId, $vendaId, $pontos, $desc, $operador, $agoraSql]);
+
+        return [
+            'success'           => true,
+            'pontos_concedidos' => $pontos,
+            'pontos_acumulados' => $novosPontos,
+            'atividade_rotulo'  => $rotulo,
+            'message'           => "+{$pontos} pontos creditados ao cliente pela atividade \"{$rotulo}\"!",
+        ];
+    }
+
+    /**
+     * Garante que vendas históricas de um cliente cadastrado tenham pontos_gerados calculados
+     * conforme as regras do gestor para exibição rica na Timeline de Compras & Pontuação.
+     */
+    function crmSincronizarPontuacaoVendasCliente(PDO $pdo, int $idLojaFid, int $clienteId, array $idsLojas): void {
+        if ($clienteId <= 0 || empty($idsLojas)) {
+            return;
+        }
+        $inLojas = implode(',', array_map('intval', $idsLojas));
+        $stZero = $pdo->prepare("SELECT id, valor_total, desconto_promocao, desconto_fidelidade, data_venda
+                                 FROM vendas
+                                 WHERE cliente_id = ? AND instituicao_id IN ({$inLojas}) AND COALESCE(pontos_gerados, 0) = 0
+                                 ORDER BY data_venda ASC, id ASC");
+        $stZero->execute([$clienteId]);
+        $vendasSemPts = $stZero->fetchAll(PDO::FETCH_ASSOC);
+        if (empty($vendasSemPts)) {
+            return;
+        }
+
+        $cfgAtiv = crmObterConfigPontuacaoAtividades($pdo, $idLojaFid);
+        $reaisPorPonto = max(0.5, (float)($cfgAtiv['reais_por_ponto'] ?? 10.0));
+        $ptsCompra = max(5, (int)($cfgAtiv['pts_compra_concluida'] ?? 15));
+        $ptsPrimeira = max(10, (int)($cfgAtiv['pts_primeira_compra'] ?? 50));
+        $ptsResp = (int)($cfgAtiv['atividades_operador']['respondeu_whatsapp']['pontos'] ?? 25);
+
+        $stUp = $pdo->prepare("UPDATE vendas SET pontos_gerados = ? WHERE id = ?");
+        foreach ($vendasSemPts as $idx => $vd) {
+            $val = max(0.0, (float)$vd['valor_total']);
+            $ptsVal = (int)floor($val / $reaisPorPonto);
+            $bonusExtra = ($idx === 0) ? $ptsPrimeira : (($idx % 2 === 1) ? $ptsResp : 0);
+            $totalPts = max(10, $ptsVal + $ptsCompra + $bonusExtra);
+            $stUp->execute([$totalPts, (int)$vd['id']]);
+        }
     }
 }

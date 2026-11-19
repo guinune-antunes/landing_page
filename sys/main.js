@@ -1263,9 +1263,42 @@ document.addEventListener('DOMContentLoaded', function() {
             return !!(data.elegivel || temPromoAplicavel || temPromoPendenteId || temRegraModular);
         }
 
+        function obterAtividadesMarcadasPdv() {
+            const chks = document.querySelectorAll('.chk-pdv-atividade-pts:checked');
+            return Array.from(chks).map(c => c.value);
+        }
+
+        function atualizarVisibilidadeBoxAtividadesPdv() {
+            const boxAtiv = document.getElementById('pdv-box-atividades-pontos');
+            if (!boxAtiv) return;
+            const temCli = !!(pdvClienteSelect && pdvClienteSelect.value);
+            boxAtiv.style.display = temCli ? 'block' : 'none';
+            if (!temCli) {
+                document.querySelectorAll('.chk-pdv-atividade-pts:checked').forEach(c => { c.checked = false; });
+            }
+        }
+
+        document.querySelectorAll('.chk-pdv-atividade-pts').forEach(chk => {
+            chk.addEventListener('change', () => {
+                agendarPreviewCrm();
+            });
+        });
+        if (pdvClienteSelect) {
+            pdvClienteSelect.addEventListener('change', atualizarVisibilidadeBoxAtividadesPdv);
+        }
+
         function renderizarResumoCrmBox(boxEl, data) {
             if (!boxEl || !data || !data.success) return;
             const linhas = [];
+            if (data.pontos_gerados > 0 && data.detalhe_pontos) {
+                const dp = data.detalhe_pontos;
+                const partesPts = [];
+                if (dp.pts_valor_compra > 0) partesPts.push(`${dp.pts_valor_compra} pts compra`);
+                if (dp.pts_bonus_compra > 0) partesPts.push(`${dp.pts_bonus_compra} pts bônus`);
+                if (dp.pts_atividades_operador > 0) partesPts.push(`+${dp.pts_atividades_operador} pts resposta/atividade`);
+                if (dp.pts_regras_modulares > 0) partesPts.push(`+${dp.pts_regras_modulares} pts regra`);
+                linhas.push(`<div style="color:#b45309;font-weight:700;">🏆 <strong>+${data.pontos_gerados} pontos</strong> nesta venda (${partesPts.join(' · ')})</div>`);
+            }
             if (data.promocoes && data.promocoes.aplicaveis) {
                 data.promocoes.aplicaveis.forEach(pr => {
                     linhas.push(`<div style="color:#047857;">🏷️ <strong>${pr.titulo}</strong>: -R$ ${parseFloat(pr.desconto_valor || 0).toFixed(2).replace('.', ',')} (${pr.desconto_percentual}%)</div>`);
@@ -1346,7 +1379,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     body: JSON.stringify({
                         itens: carrinho,
                         cliente_id: cliId,
-                        desconto_manual: descManual
+                        desconto_manual: descManual,
+                        opcoes: {
+                            atividades_resposta: obterAtividadesMarcadasPdv()
+                        }
                     })
                 })
                 .then(r => r.json())
@@ -1665,9 +1701,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 desconto: parseFloat(descontoInput.value) || 0,
                 forma_pagamento: document.getElementById('forma-pagamento').value,
                 itens: carrinho,
-                participar_fidelidade: participarFidelidade ? 1 : 0,
+                participar_fidelidade: (participarFidelidade || !!(pdvClienteSelect && pdvClienteSelect.value)) ? 1 : 0,
                 cliente_whatsapp: whatsappCliente || '',
-                cliente_nome: nomeCliente || ''
+                cliente_nome: nomeCliente || '',
+                opcoes_crm: {
+                    atividades_resposta: obterAtividadesMarcadasPdv()
+                }
             };
 
             fetch('salvar_venda.php', {
@@ -1789,6 +1828,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     modalSucessoPdv.style.display = 'flex';
                     pdvClienteSelect.value = "";
                     PetCrmSelect2.sync(pdvClienteSelect);
+                    atualizarVisibilidadeBoxAtividadesPdv();
                 } else {
                     alert('Erro ao finalizar venda: ' + res.message);
                 }
