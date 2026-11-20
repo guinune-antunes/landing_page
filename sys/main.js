@@ -1218,7 +1218,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const totalVendaEl = document.getElementById('total-venda');
         const descontoInput = document.getElementById('desconto-valor');
         const btnFinalizar = document.querySelector('.btn-finalize');
-        const btnCancelar = document.querySelector('.btn-secondary');
+        const btnCancelar = document.getElementById('btn-cancelar-venda') || document.querySelector('.payment-actions .btn-secondary');
+        const pdvClienteSelect = document.getElementById('pdv-cliente');
         
         // Elementos do Fechamento
         const btnFecharCaixa = document.getElementById('btn-fechar-caixa');
@@ -1335,7 +1336,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
             const descTotalCrm = (parseFloat(data.desconto_promocao || 0) + parseFloat(data.desconto_fidelidade || 0));
-            if (descTotalCrm > 0) {
+            if (descTotalCrm > 0 && boxEl.id === 'pdv-crm-live-preview') {
+                const liqCrm = parseFloat(data.total_liquido || 0);
+                totalGlobal = liqCrm;
+                if (totalVendaEl) {
+                    totalVendaEl.textContent = 'R$ ' + liqCrm.toFixed(2);
+                }
+                linhas.push(`<div style="margin-top:4px;padding-top:4px;border-top:1px dashed #99f6e4;font-weight:700;color:#065f46;">Total c/ Descontos Automáticos CRM (-R$ ${descTotalCrm.toFixed(2).replace('.', ',')}): R$ ${liqCrm.toFixed(2).replace('.', ',')}</div>`);
+            } else if (descTotalCrm > 0) {
                 linhas.push(`<div style="margin-top:4px;padding-top:4px;border-top:1px dashed #99f6e4;font-weight:700;color:#065f46;">Total Estimado c/ Descontos CRM: R$ ${parseFloat(data.total_liquido || 0).toFixed(2).replace('.', ',')}</div>`);
             }
 
@@ -1401,9 +1409,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td>${item.nome}</td>
-                    <td>${item.qtd}</td>
-                    <td>R$ ${totalItem.toFixed(2)}</td>
-                    <td><i class="fas fa-times ticket-item-remove" data-index="${index}"></i></td>
+                    <td style="white-space:nowrap;">
+                        <button type="button" onclick="window.alterarQtdItemCarrinho(${index}, -1)" style="border:1px solid #cbd5e1;background:#f8fafc;color:#334155;border-radius:4px;width:20px;height:20px;font-weight:800;cursor:pointer;line-height:1;padding:0;">-</button>
+                        <span style="display:inline-block;min-width:18px;text-align:center;font-weight:700;">${item.qtd}</span>
+                        <button type="button" onclick="window.alterarQtdItemCarrinho(${index}, 1)" style="border:1px solid #cbd5e1;background:#f8fafc;color:#334155;border-radius:4px;width:20px;height:20px;font-weight:800;cursor:pointer;line-height:1;padding:0;">+</button>
+                    </td>
+                    <td style="white-space:nowrap;">R$ ${totalItem.toFixed(2)}</td>
+                    <td><i class="fas fa-times ticket-item-remove" data-index="${index}" title="Remover item"></i></td>
                 `;
                 carrinhoLista.appendChild(tr);
             });
@@ -1434,11 +1446,20 @@ document.addEventListener('DOMContentLoaded', function() {
         window.adicionarAoCarrinho = function(id, nome, preco) { adicionarItem(id, nome, preco, 'produto'); };
         window.adicionarServicoCatalogo = function(id, nome, preco) { adicionarItem(id, nome, preco, 'servico'); };
         window.adicionarServicoAvulso = function(nome, preco) { const idTemp = -Date.now(); adicionarItem(idTemp, nome, preco, 'servico'); };
+        window.alterarQtdItemCarrinho = function(index, delta) {
+            if (!carrinho[index]) return;
+            carrinho[index].qtd = (parseInt(carrinho[index].qtd, 10) || 1) + delta;
+            if (carrinho[index].qtd <= 0) {
+                carrinho.splice(index, 1);
+            }
+            atualizarInterface();
+        };
         window.removerItem = function(index) { carrinho.splice(index, 1); atualizarInterface(); };
         window.limparCarrinho = function() {
             carrinho = [];
             clienteRecusouCadastroNestaVenda = false;
             descontoInput.value = "0.00";
+            document.querySelectorAll('.chk-pdv-atividade-pts:checked').forEach(c => { c.checked = false; });
             atualizarInterface();
         };
 
@@ -1505,15 +1526,13 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Desconto
         descontoInput.addEventListener('change', atualizarInterface);
+        descontoInput.addEventListener('input', atualizarInterface);
 
         // Cancelar
         if (btnCancelar) {
             btnCancelar.addEventListener('click', function() {
-                if(confirm('Limpar venda?')) {
-                    carrinho = [];
-                    clienteRecusouCadastroNestaVenda = false;
-                    descontoInput.value = "0.00";
-                    atualizarInterface();
+                if (carrinho.length === 0 || confirm('Limpar venda atual?')) {
+                    window.limparCarrinho();
                 }
             });
         }
@@ -1521,7 +1540,6 @@ document.addEventListener('DOMContentLoaded', function() {
         // --- ELEMENTOS DOS MODAIS DE FIDELIZAÇÃO, IMPRESSORA E WHATSAPP ---
         const modalFidelidadePdv = document.getElementById('modal-fidelidade-pdv');
         const modalSucessoPdv = document.getElementById('modal-sucesso-pdv');
-        const pdvClienteSelect = document.getElementById('pdv-cliente');
         const pdvFidWhatsapp = document.getElementById('pdv-fid-whatsapp');
         const pdvFidNome = document.getElementById('pdv-fid-nome');
         const btnFecharModalFid = document.getElementById('btn-fechar-modal-fid');

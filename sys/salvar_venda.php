@@ -119,13 +119,15 @@ try {
     $valor_total = (float)$eval['total_liquido'];
     $desconto_total = (float)$eval['desconto_total'];
 
-    // 5. Salva a Venda (Cabeçalho) com detalhamento real dos descontos e benefícios
-    $sql_venda = "INSERT INTO vendas (instituicao_id, cliente_id, valor_total, desconto, desconto_fidelidade, desconto_promocao, cashback_gerado, cashback_utilizado, pontos_gerados, forma_pagamento, data_venda)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
+    // 5. Salva a Venda (Cabeçalho) com detalhamento real dos descontos, benefícios e vendedor logado
+    $vendedor_id = !empty($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null;
+    $sql_venda = "INSERT INTO vendas (instituicao_id, cliente_id, vendedor_id, valor_total, desconto, desconto_fidelidade, desconto_promocao, cashback_gerado, cashback_utilizado, pontos_gerados, forma_pagamento, data_venda)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
     $stmt = $pdo->prepare($sql_venda);
     $stmt->execute([
         $id_loja,
         $cliente_id,
+        $vendedor_id,
         $valor_total,
         $desconto_total,
         $eval['desconto_fidelidade'],

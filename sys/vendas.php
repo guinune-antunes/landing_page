@@ -284,8 +284,8 @@ $servicosCatalogo = $stServPdv->fetchAll(PDO::FETCH_ASSOC);
                             </div>
                         </div>
                         <div class="payment-actions">
-                            <button class="btn btn-secondary" onclick="limparCarrinho()">Cancelar</button>
-                            <button class="btn btn-finalize">
+                            <button type="button" class="btn btn-secondary" id="btn-cancelar-venda">Cancelar</button>
+                            <button type="button" class="btn btn-finalize">
                                 <i class="fas fa-check"></i> Finalizar
                             </button>
                         </div>
