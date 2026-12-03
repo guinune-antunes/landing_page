@@ -128,12 +128,13 @@ if (!empty($clientesTimelineMap)) {
             }
             $somaPontosVendas += $ptsTotalVenda;
 
-            // Identifica bônus de atividade/resposta registrados ou atribuídos na etapa
+            // Identifica bônus de atividade/resposta, 1ª compra e regras multiplicadoras registrados na etapa
             $atividadesEtapa = [];
             foreach ($transVenda as $trV) {
-                if ($trV['tipo'] === 'acumulo_pontos' && stripos((string)$trV['descricao'], 'Atividade') !== false) {
+                $descTr = (string)($trV['descricao'] ?? '');
+                if ($trV['tipo'] === 'acumulo_pontos' && stripos($descTr, 'Pontuação de compra cadastrada') === false) {
                     $atividadesEtapa[] = [
-                        'rotulo' => $trV['descricao'],
+                        'rotulo' => $descTr,
                         'pontos' => (int)$trV['quantidade'],
                     ];
                 }

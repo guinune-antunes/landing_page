@@ -38,6 +38,9 @@ if (!function_exists('crmNormalizarItemCarrinho')) {
         if ($tipoParam === 'servico' || $servicoIdParam !== null) {
             $tipo = 'servico';
             $catalogoId = $servicoIdParam ?? ($idBruto > 0 ? $idBruto : null);
+        } elseif ($tipoParam === 'produto' && $idBruto > 0) {
+            $tipo = 'produto';
+            $catalogoId = $idBruto;
         } elseif ($idBruto < 0 || preg_match('/\b(Banho|Tosa|Consulta|Vacina|Hidrata)/i', $nome)) {
             $tipo = 'servico';
             $catalogoId = null;
@@ -118,7 +121,7 @@ if (!function_exists('crmVerificarAniversarioCliente')) {
      * Verifica se o mês atual coincide com aniversário do tutor (clientes.data_nascimento)
      * ou de algum pet cadastrado do tutor (pets.data_nascimento).
      */
-    function crmVerificarAniversarioCliente(PDO $pdo, ?int $clienteId, array $idsClientes): array {
+    function crmVerificarAniversarioCliente(PDO $pdo, ?int $clienteId, array $idsClientes, ?int $agoraTs = null): array {
         if (!$clienteId || $clienteId <= 0) {
             return ['aniversario' => false, 'origem' => null, 'cliente' => null];
         }
@@ -128,7 +131,7 @@ if (!function_exists('crmVerificarAniversarioCliente')) {
         $stC->execute([$clienteId]);
         $cli = $stC->fetch(PDO::FETCH_ASSOC) ?: null;
 
-        $mesAtual = date('m');
+        $mesAtual = date('m', $agoraTs ?? time());
         if ($cli && !empty($cli['data_nascimento'])) {
             if (date('m', strtotime($cli['data_nascimento'])) === $mesAtual) {
                 return ['aniversario' => true, 'origem' => 'cliente', 'cliente' => $cli];
@@ -538,7 +541,7 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
         $restanteParaDesconto = max(0.0, round($subtotalBruto - $descontoPromos - max(0.0, $descontoManual), 2));
 
         // 2. Aniversário do cliente ou pet + info básica do cliente
-        $niverInfo = crmVerificarAniversarioCliente($pdo, $clienteId, $idsClientes);
+        $niverInfo = crmVerificarAniversarioCliente($pdo, $clienteId, $idsClientes, $agoraTs);
         $clienteInfo = $niverInfo['cliente'];
         $aniversarioEsteMes = $niverInfo['aniversario'];
 
@@ -883,6 +886,7 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
         $cfgAtiv = crmObterConfigPontuacaoAtividades($pdo, $idLojaFid, $cfg);
         $ptsValorCompra = 0;
         $ptsBonusCompra = 0;
+        $ptsPrimeiraCompra = 0;
         $ptsAtividadesOperador = 0;
         $atividadesAplicadas = [];
 
@@ -890,6 +894,17 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
             $reaisPorPonto = max(0.1, (float)($cfgAtiv['reais_por_ponto'] ?? 10.0));
             $ptsValorCompra = (int)floor($totalLiquido / $reaisPorPonto);
             $ptsBonusCompra = max(0, (int)($cfgAtiv['pts_compra_concluida'] ?? 15));
+
+            // Bônus automático de 1ª Compra / Cadastro Concluído (definido pelo Gestor)
+            $ptsPrimeiraCfg = max(0, (int)($cfgAtiv['pts_primeira_compra'] ?? 0));
+            if ($ptsPrimeiraCfg > 0) {
+                $stQtdVendasCli = $pdo->prepare("SELECT COUNT(*) FROM vendas WHERE cliente_id = ?");
+                $stQtdVendasCli->execute([$clienteId]);
+                $qtdVendasPrevias = (int)$stQtdVendasCli->fetchColumn();
+                if ($qtdVendasPrevias === 0) {
+                    $ptsPrimeiraCompra = $ptsPrimeiraCfg;
+                }
+            }
 
             $codigosMarcados = [];
             if (!empty($opcoes['atividades_resposta']) && is_array($opcoes['atividades_resposta'])) {
@@ -913,11 +928,12 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
         }
 
         $pontosRegrasModulares = (int)$pontosTotais;
-        $pontosTotais = $pontosRegrasModulares + $ptsValorCompra + $ptsBonusCompra + $ptsAtividadesOperador;
+        $pontosTotais = $pontosRegrasModulares + $ptsValorCompra + $ptsBonusCompra + $ptsPrimeiraCompra + $ptsAtividadesOperador;
 
         $detalhePontos = [
             'pts_valor_compra'        => $ptsValorCompra,
             'pts_bonus_compra'        => $ptsBonusCompra,
+            'pts_primeira_compra'     => $ptsPrimeiraCompra,
             'pts_regras_modulares'    => $pontosRegrasModulares,
             'pts_atividades_operador' => $ptsAtividadesOperador,
             'atividades_aplicadas'    => $atividadesAplicadas,
@@ -1101,7 +1117,7 @@ if (!function_exists('crmExecutarBeneficiosVenda')) {
                 ->execute([$idLojaFid, $clienteId, $vendaId, $cashbackUtilizado, "Abatimento com carteira Cashback na venda #{$vendaId}", $operador, $agoraSql]);
         }
 
-        // 2B. Registra transações de Pontos por Compra e Bônus de Atividade / Resposta marcados pelo Operador
+        // 2B. Registra transações de Pontos por Compra, Bônus 1ª Compra e Bônus de Atividade / Resposta marcados pelo Operador
         $detPts = $eval['detalhe_pontos'] ?? [];
         $ptsBaseCompra = (int)($detPts['pts_valor_compra'] ?? 0) + (int)($detPts['pts_bonus_compra'] ?? 0);
         if ($ptsBaseCompra > 0) {
@@ -1113,6 +1129,20 @@ if (!function_exists('crmExecutarBeneficiosVenda')) {
                     $vendaId,
                     $ptsBaseCompra,
                     "Pontuação de compra cadastrada (+{$ptsBaseCompra} pts: " . (int)($detPts['pts_valor_compra'] ?? 0) . " pts valor + " . (int)($detPts['pts_bonus_compra'] ?? 0) . " pts bônus de compra — Venda #{$vendaId})",
+                    $operador,
+                    $agoraSql
+                ]);
+        }
+        $ptsPrimeiraCompraExec = (int)($detPts['pts_primeira_compra'] ?? 0);
+        if ($ptsPrimeiraCompraExec > 0) {
+            $pdo->prepare("INSERT INTO fidelidade_transacoes (instituicao_id, cliente_id, venda_id, tipo, quantidade, valor_recompensa, descricao, usuario_operador, data_transacao)
+                           VALUES (?, ?, ?, 'acumulo_pontos', ?, 0, ?, ?, ?)")
+                ->execute([
+                    $idLojaFid,
+                    $clienteId,
+                    $vendaId,
+                    $ptsPrimeiraCompraExec,
+                    "Bônus 1ª Compra / Cadastro Concluído: +{$ptsPrimeiraCompraExec} pts (Venda #{$vendaId})",
                     $operador,
                     $agoraSql
                 ]);
