@@ -20,6 +20,7 @@ if ($id_loja <= 0) {
 $id_loja_fid = obterInstituicaoFidelidade($pdo, $id_loja);
 $ids_clientes = obterInstituicoesClientes($pdo, $id_loja);
 $in_cli = implode(',', array_map('intval', $ids_clientes));
+crmGarantirColunasBlacklistCliente($pdo);
 
 $cliente_id = intval($_GET['cliente_id'] ?? 0);
 $data_inicio = trim($_GET['data_inicio'] ?? '');
@@ -1000,6 +1001,7 @@ include 'includes/_head.php';
                     $cartaoUrl = "cartao_cliente.php?cliente_id={$cliente['id']}&loja_id={$id_loja_fid}";
                     $msgZapCli = "Olá " . explode(' ', trim($cliente['nome_completo']))[0] . "! 🐾 Aqui é da Pet Shop. Confira seu cartão fidelidade e benefícios ativos em tempo real!";
                     $linkZapCli = crmFormatarWhatsappUrl($cliente['telefone'] ?? '', $msgZapCli);
+                    $cliEmBlacklist = !empty($cliente['crm_blacklist']);
                 ?>
 
                 <!-- HERO / DOSSIÊ DO CLIENTE -->
@@ -1009,6 +1011,11 @@ include 'includes/_head.php';
                             <span style="background:#f59e0b;color:#111827;padding:4px 12px;border-radius:20px;font-size:0.78rem;font-weight:800;">
                                 <i class="fas fa-crown"></i> Tier <?php echo htmlspecialchars($cliFid['tier_atual']); ?>
                             </span>
+                            <?php if ($cliEmBlacklist): ?>
+                                <span style="background:#991b1b;color:#fecaca;border:1px solid rgba(248,113,113,0.55);padding:4px 12px;border-radius:20px;font-size:0.78rem;font-weight:800;">
+                                    <i class="fas fa-ban"></i> Blacklist • Não Contatar
+                                </span>
+                            <?php endif; ?>
                             <?php if (!empty($aniversarioInfo['aniversario'])): ?>
                                 <span style="background:#ec4899;color:#fff;padding:4px 12px;border-radius:20px;font-size:0.78rem;font-weight:700;">
                                     <i class="fas fa-birthday-cake"></i> Aniversariante do Mês (<?php echo htmlspecialchars($aniversarioInfo['motivo'] ?? 'Tutor/Pet'); ?>)
@@ -1018,6 +1025,16 @@ include 'includes/_head.php';
                                 Cliente #<?php echo (int)$cliente['id']; ?> · Desde <?php echo $cliente['data_cadastro'] ? date('d/m/Y', strtotime($cliente['data_cadastro'])) : '-'; ?>
                             </span>
                         </div>
+
+                        <?php if ($cliEmBlacklist): ?>
+                            <div style="background:rgba(153,27,27,0.32);border:1px solid rgba(248,113,113,0.5);color:#fecaca;border-radius:10px;padding:9px 12px;font-size:0.82rem;margin-bottom:10px;">
+                                <i class="fas fa-ban"></i> <strong>Cliente na Blacklist (Não Contatar):</strong>
+                                <?php echo htmlspecialchars($cliente['crm_blacklist_motivo'] ?: 'Cliente solicitou não receber mais contatos'); ?>
+                                <?php if (!empty($cliente['crm_blacklist_em'])): ?>
+                                    <span style="opacity:0.85;"> · Em <?php echo date('d/m/Y H:i', strtotime($cliente['crm_blacklist_em'])); ?><?php echo !empty($cliente['crm_blacklist_por']) ? ' por ' . htmlspecialchars($cliente['crm_blacklist_por']) : ''; ?></span>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
 
                         <h2 style="margin:0 0 6px 0;font-size:1.5rem;font-weight:800;color:#ffffff;">
                             <?php echo htmlspecialchars($cliente['nome_completo']); ?>
@@ -1059,10 +1076,23 @@ include 'includes/_head.php';
                         <a href="vendas.php?cliente_id=<?php echo (int)$cliente['id']; ?>" class="btn" style="background:#334155;color:#fff;font-weight:600;text-align:center;text-decoration:none;border-radius:10px;padding:9px 14px;">
                             <i class="fas fa-cash-register"></i> Nova Venda no PDV
                         </a>
-                        <?php if ($linkZapCli !== ''): ?>
+                        <?php if ($linkZapCli !== '' && !$cliEmBlacklist): ?>
                             <a href="<?php echo htmlspecialchars($linkZapCli); ?>" target="_blank" class="btn" style="background:#22c55e;color:#fff;font-weight:600;text-align:center;text-decoration:none;border-radius:10px;padding:9px 14px;">
                                 <i class="fab fa-whatsapp"></i> Chamar no WhatsApp
                             </a>
+                        <?php elseif ($cliEmBlacklist): ?>
+                            <span class="btn" style="background:rgba(153,27,27,0.32);color:#fecaca;border:1px solid rgba(248,113,113,0.45);font-weight:700;text-align:center;border-radius:10px;padding:9px 14px;cursor:not-allowed;">
+                                <i class="fas fa-ban"></i> Contato Bloqueado
+                            </span>
+                        <?php endif; ?>
+                        <?php if ($cliEmBlacklist): ?>
+                            <button type="button" onclick="toggleBlacklistDossie(<?php echo (int)$cliente['id']; ?>, false)" class="btn" style="background:#059669;color:#fff;border:none;font-weight:700;text-align:center;border-radius:10px;padding:9px 14px;cursor:pointer;">
+                                <i class="fas fa-user-check"></i> Remover da Blacklist
+                            </button>
+                        <?php else: ?>
+                            <button type="button" onclick="toggleBlacklistDossie(<?php echo (int)$cliente['id']; ?>, true)" class="btn" style="background:#7f1d1d;color:#fecaca;border:1px solid rgba(248,113,113,0.4);font-weight:700;text-align:center;border-radius:10px;padding:9px 14px;cursor:pointer;">
+                                <i class="fas fa-ban"></i> Colocar na Blacklist
+                            </button>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -1526,6 +1556,29 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 });
+
+function toggleBlacklistDossie(clienteId, bloquear) {
+    let motivo = '';
+    if (bloquear) {
+        const resp = prompt('Informe o motivo da inclusão na Blacklist (opcional):', 'Cliente solicitou não receber mais contatos');
+        if (resp === null) return;
+        motivo = resp.trim();
+    } else {
+        if (!confirm('Remover este cliente da Blacklist e reativar os contatos CRM?')) return;
+    }
+
+    fetch('api_fidelidade.php?acao=atualizar_blacklist_crm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cliente_id: clienteId, blacklist: bloquear ? 1 : 0, motivo: motivo })
+    })
+    .then(r => r.json())
+    .then(res => {
+        alert(res.message || (res.success ? 'Atualizado!' : 'Erro ao atualizar Blacklist.'));
+        if (res.success) location.reload();
+    })
+    .catch(() => alert('Erro de comunicação com o servidor.'));
+}
 </script>
 
 <?php include 'includes/_footer.php'; ?>

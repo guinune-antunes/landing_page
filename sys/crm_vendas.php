@@ -9,8 +9,11 @@ $cargo = $_SESSION['usuario_cargo'] ?? '';
 $isGestorCrm = in_array($cargo, ['Gerente', 'Admin'], true);
 $id_loja = (int)($_SESSION['instituicao_id'] ?? 0);
 $id_loja_fid = obterInstituicaoFidelidade($pdo, $id_loja);
+$ids_clientes = obterInstituicoesClientes($pdo, $id_loja);
+$in_cli = implode(',', array_map('intval', $ids_clientes ?: [$id_loja]));
 
 crmGarantirColunasContatoOportunidade($pdo);
+crmGarantirColunasBlacklistCliente($pdo);
 $cfgPontuacaoCrm = crmObterConfigPontuacaoAtividades($pdo, (int)$id_loja_fid);
 $ptsDescontoGestor = max(0, (int)($cfgPontuacaoCrm['pts_desconto_nao_respondeu'] ?? 15));
 
@@ -26,12 +29,14 @@ if (!in_array($abaAtiva, ['quentes', 'todas', 'historico'], true)) {
 $statusInicialUrl = trim((string)($_GET['status_crm'] ?? 'todos'));
 $tierInicialUrl   = trim((string)($_GET['tier_crm'] ?? 'todos'));
 
-// 1. Busca oportunidades de venda com dados técnicos do pet, do produto e carteira CRM do cliente
+// 1. Busca oportunidades de venda com dados técnicos do pet, do produto, carteira CRM e status de Blacklist
 $sql = "SELECT o.id, o.data_compra, o.status, o.cliente_id, o.pet_id, o.produto_id,
                COALESCE(o.tentativas_sem_resposta, 0) AS tentativas_sem_resposta,
                o.ultimo_contato_sem_resposta,
                o.observacao_contato,
                c.nome_completo, c.telefone, c.email,
+               COALESCE(c.crm_blacklist, 0) AS crm_blacklist,
+               c.crm_blacklist_motivo, c.crm_blacklist_em, c.crm_blacklist_por,
                COALESCE(cf.pontos_acumulados, 0) AS pontos_acumulados,
                COALESCE(cf.tier_atual, '') AS tier_atual,
                COALESCE(cf.saldo_cashback, 0.00) AS saldo_cashback,
@@ -50,6 +55,21 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute([$id_loja_fid, $id_loja]);
 $todasOportunidades = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+// Helper para classificar Tier VIP
+$classificarTier = static function ($tierRaw): array {
+    $tierRaw = trim((string)$tierRaw);
+    if (stripos($tierRaw, 'Ouro') !== false || stripos($tierRaw, 'Diamante') !== false) {
+        return ['ouro_vip', $tierRaw];
+    }
+    if (stripos($tierRaw, 'Prata') !== false) {
+        return ['prata', $tierRaw];
+    }
+    if ($tierRaw !== '') {
+        return ['bronze', $tierRaw];
+    }
+    return ['sem_carteira', 'Sem Carteira'];
+};
+
 // Contadores para KPIs e filtros
 $kpiVencidas = 0;
 $kpiCriticas = 0;
@@ -60,6 +80,7 @@ $kpiReceitaPotencial = 0.0;
 $kpiResolvidas = 0;
 
 $listaExibicao = [];
+$melhorOpBlacklistPorCli = [];
 
 foreach ($todasOportunidades as $v) {
     // Cálculo da duração via Motor Nutricional
@@ -101,6 +122,16 @@ foreach ($todasOportunidades as $v) {
         ? date('d/m/Y H:i', strtotime($v['ultimo_contato_sem_resposta']))
         : '';
 
+    $v['crm_blacklist'] = (int)($v['crm_blacklist'] ?? 0);
+    $v['crm_blacklist_motivo'] = trim((string)($v['crm_blacklist_motivo'] ?? ''));
+    $v['crm_blacklist_em_fmt'] = !empty($v['crm_blacklist_em'])
+        ? date('d/m/Y H:i', strtotime($v['crm_blacklist_em']))
+        : '';
+    $v['crm_blacklist_por'] = trim((string)($v['crm_blacklist_por'] ?? ''));
+    $v['sem_oportunidade'] = 0;
+    $v['is_blacklist_only'] = 0;
+    $v['is_blacklist_primary'] = 0;
+
     // Classificação canônica do status CRM do card
     if ($v['status'] === 'Venda Fechada') {
         $v['status_crm_key'] = 'venda_fechada';
@@ -117,37 +148,36 @@ foreach ($todasOportunidades as $v) {
     }
 
     // Classificação canônica do Tier VIP
-    $tierRaw = trim((string)($v['tier_atual'] ?? ''));
-    if (stripos($tierRaw, 'Ouro') !== false || stripos($tierRaw, 'Diamante') !== false) {
-        $v['tier_key'] = 'ouro_vip';
-        $v['tier_label'] = $tierRaw;
-    } elseif (stripos($tierRaw, 'Prata') !== false) {
-        $v['tier_key'] = 'prata';
-        $v['tier_label'] = $tierRaw;
-    } elseif ($tierRaw !== '') {
-        $v['tier_key'] = 'bronze';
-        $v['tier_label'] = $tierRaw;
-    } else {
-        $v['tier_key'] = 'sem_carteira';
-        $v['tier_label'] = 'Sem Carteira';
+    [$tKey, $tLbl] = $classificarTier($v['tier_atual'] ?? '');
+    $v['tier_key'] = $tKey;
+    $v['tier_label'] = $tLbl;
+
+    // Guarda a oportunidade mais relevante caso o cliente esteja em Blacklist
+    if ($v['crm_blacklist'] === 1) {
+        $cidBl = (int)$v['cliente_id'];
+        if (!isset($melhorOpBlacklistPorCli[$cidBl])) {
+            $melhorOpBlacklistPorCli[$cidBl] = $v;
+        }
     }
 
-    // Categorização dos KPIs
+    // Categorização dos KPIs (clientes em Blacklist ficam protegidos fora das filas ativas de cobrança/venda)
     if ($v['status'] === 'Pendente') {
-        if ($v['tentativas_sem_resposta'] > 0) {
-            $kpiSemResposta++;
-        }
-        if ($dias_restantes < 0) {
-            $kpiVencidas++;
-            $kpiReceitaPotencial += (float)$v['preco_venda'];
-        } elseif ($dias_restantes <= 3) {
-            $kpiCriticas++;
-            $kpiReceitaPotencial += (float)$v['preco_venda'];
-        } elseif ($dias_restantes <= 7) {
-            $kpiIdeais++;
-            $kpiReceitaPotencial += (float)$v['preco_venda'];
-        } else {
-            $kpiEmUso++;
+        if ($v['crm_blacklist'] === 0) {
+            if ($v['tentativas_sem_resposta'] > 0) {
+                $kpiSemResposta++;
+            }
+            if ($dias_restantes < 0) {
+                $kpiVencidas++;
+                $kpiReceitaPotencial += (float)$v['preco_venda'];
+            } elseif ($dias_restantes <= 3) {
+                $kpiCriticas++;
+                $kpiReceitaPotencial += (float)$v['preco_venda'];
+            } elseif ($dias_restantes <= 7) {
+                $kpiIdeais++;
+                $kpiReceitaPotencial += (float)$v['preco_venda'];
+            } else {
+                $kpiEmUso++;
+            }
         }
     } else {
         $kpiResolvidas++;
@@ -175,6 +205,103 @@ if ($abaAtiva === 'quentes' || $abaAtiva === 'todas') {
     });
 }
 
+// 2. Busca TODOS os clientes marcados na Blacklist da unidade/rede para o filtro "Blacklist"
+$sqlBl = "SELECT c.id AS cliente_id, c.nome_completo, c.telefone, c.email,
+                 COALESCE(c.crm_blacklist, 0) AS crm_blacklist,
+                 c.crm_blacklist_motivo, c.crm_blacklist_em, c.crm_blacklist_por,
+                 COALESCE(cf.pontos_acumulados, 0) AS pontos_acumulados,
+                 COALESCE(cf.tier_atual, '') AS tier_atual,
+                 COALESCE(cf.saldo_cashback, 0.00) AS saldo_cashback,
+                 COALESCE(cf.selos_atuais, 0) AS selos_atuais,
+                 (SELECT p2.id FROM pets p2 WHERE p2.cliente_id = c.id ORDER BY p2.id ASC LIMIT 1) AS pet_id,
+                 (SELECT p2.nome FROM pets p2 WHERE p2.cliente_id = c.id ORDER BY p2.id ASC LIMIT 1) AS pet_nome,
+                 (SELECT p2.especie FROM pets p2 WHERE p2.cliente_id = c.id ORDER BY p2.id ASC LIMIT 1) AS especie,
+                 (SELECT p2.raca FROM pets p2 WHERE p2.cliente_id = c.id ORDER BY p2.id ASC LIMIT 1) AS raca,
+                 (SELECT p2.peso_kg FROM pets p2 WHERE p2.cliente_id = c.id ORDER BY p2.id ASC LIMIT 1) AS peso_kg
+          FROM clientes c
+          LEFT JOIN cliente_fidelidade cf ON cf.cliente_id = c.id AND cf.instituicao_id = ?
+          WHERE c.instituicao_id IN ($in_cli) AND COALESCE(c.crm_blacklist, 0) = 1
+          ORDER BY c.crm_blacklist_em DESC, c.nome_completo ASC";
+$stBl = $pdo->prepare($sqlBl);
+$stBl->execute([$id_loja_fid]);
+$clientesBlacklistUnidade = $stBl->fetchAll(PDO::FETCH_ASSOC);
+$kpiBlacklist = count($clientesBlacklistUnidade);
+
+// Marca o card primário de cada cliente na Blacklist (evita duplicação no filtro Blacklist)
+$clientesBlRepresentados = [];
+foreach ($listaExibicao as $idx => $it) {
+    if ((int)$it['crm_blacklist'] === 1) {
+        $cidBl = (int)$it['cliente_id'];
+        if (!isset($clientesBlRepresentados[$cidBl])) {
+            $listaExibicao[$idx]['is_blacklist_primary'] = 1;
+            $clientesBlRepresentados[$cidBl] = true;
+        }
+    }
+}
+
+// Inclui na lista (somente visível no filtro Blacklist) clientes bloqueados que não tinham card nesta aba
+foreach ($clientesBlacklistUnidade as $blCli) {
+    $cidBl = (int)$blCli['cliente_id'];
+    if (isset($clientesBlRepresentados[$cidBl])) {
+        continue;
+    }
+    if (isset($melhorOpBlacklistPorCli[$cidBl])) {
+        $opBl = $melhorOpBlacklistPorCli[$cidBl];
+        $opBl['is_blacklist_only'] = 1;
+        $opBl['is_blacklist_primary'] = 1;
+        $listaExibicao[] = $opBl;
+    } else {
+        [$tKeyBl, $tLblBl] = $classificarTier($blCli['tier_atual'] ?? '');
+        $listaExibicao[] = [
+            'id'                          => 0,
+            'data_compra'                 => '',
+            'status'                      => 'Blacklist',
+            'cliente_id'                  => $cidBl,
+            'pet_id'                      => (int)($blCli['pet_id'] ?? 0),
+            'produto_id'                  => 0,
+            'tentativas_sem_resposta'     => 0,
+            'ultimo_contato_sem_resposta' => null,
+            'ultimo_contato_fmt'          => '',
+            'observacao_contato'          => '',
+            'nome_completo'               => (string)$blCli['nome_completo'],
+            'telefone'                    => (string)($blCli['telefone'] ?? ''),
+            'email'                       => (string)($blCli['email'] ?? ''),
+            'crm_blacklist'               => 1,
+            'crm_blacklist_motivo'        => trim((string)($blCli['crm_blacklist_motivo'] ?? '')),
+            'crm_blacklist_em'            => $blCli['crm_blacklist_em'] ?? null,
+            'crm_blacklist_em_fmt'        => !empty($blCli['crm_blacklist_em']) ? date('d/m/Y H:i', strtotime($blCli['crm_blacklist_em'])) : '',
+            'crm_blacklist_por'           => trim((string)($blCli['crm_blacklist_por'] ?? '')),
+            'pontos_acumulados'           => (int)($blCli['pontos_acumulados'] ?? 0),
+            'tier_atual'                  => (string)($blCli['tier_atual'] ?? ''),
+            'tier_key'                    => $tKeyBl,
+            'tier_label'                  => $tLblBl,
+            'saldo_cashback'              => (float)($blCli['saldo_cashback'] ?? 0),
+            'selos_atuais'                => (int)($blCli['selos_atuais'] ?? 0),
+            'pet_nome'                    => (string)($blCli['pet_nome'] ?: $blCli['nome_completo']),
+            'especie'                     => (string)($blCli['especie'] ?? ''),
+            'raca'                        => (string)($blCli['raca'] ?? 'Cadastro CRM'),
+            'peso_kg'                     => (float)($blCli['peso_kg'] ?? 0),
+            'nome_produto'                => '',
+            'marca'                       => '',
+            'preco_venda'                 => 0.0,
+            'tamanho_embalagem_kg'        => 0.0,
+            'energia_metabolizavel_kg'    => 0,
+            'dias_duracao'                => 0,
+            'dias_restantes'              => 999,
+            'dias_decorridos'             => 0,
+            'percentual_consumido'        => 0,
+            'consumo_dia_g'               => 0,
+            'data_fim_formatada'          => '',
+            'data_compra_formatada'       => '',
+            'status_crm_key'              => 'blacklist',
+            'sem_oportunidade'            => 1,
+            'is_blacklist_only'           => 1,
+            'is_blacklist_primary'        => 1,
+        ];
+    }
+    $clientesBlRepresentados[$cidBl] = true;
+}
+
 // Contadores específicos dentro da aba atual para exibir nos filtros
 $contStatusAba = [
     'esgotada'      => 0,
@@ -182,6 +309,7 @@ $contStatusAba = [
     'ideal'         => 0,
     'em_uso'        => 0,
     'sem_resposta'  => 0,
+    'blacklist'     => $kpiBlacklist,
     'venda_fechada' => 0,
     'cancelado'     => 0,
 ];
@@ -191,7 +319,15 @@ $contTierAba = [
     'bronze'       => 0,
     'sem_carteira' => 0,
 ];
+$totalNormalAba = 0;
 foreach ($listaExibicao as $itAba) {
+    if (!empty($itAba['is_blacklist_only'])) {
+        continue;
+    }
+    if ($abaAtiva !== 'historico' && (int)$itAba['crm_blacklist'] === 1) {
+        continue;
+    }
+    $totalNormalAba++;
     if (isset($contStatusAba[$itAba['status_crm_key']])) {
         $contStatusAba[$itAba['status_crm_key']]++;
     }
@@ -325,11 +461,56 @@ foreach ($listaExibicao as $itAba) {
 .crm-pill-tier-bronze { background: rgba(180, 83, 9, 0.15); color: #9a3412; }
 .crm-pill-pts { background: rgba(16, 185, 129, 0.15); color: #047857; }
 .crm-pill-sem-resp { background: rgba(239, 68, 68, 0.15); color: #dc2626; }
+.crm-pill-blacklist { background: rgba(15, 23, 42, 0.9); color: #fecaca; border: 1px solid rgba(239, 68, 68, 0.55); }
 html.dark-theme .crm-pill-tier-ouro { color: #fcd34d; }
 html.dark-theme .crm-pill-tier-prata { color: #cbd5e1; }
 html.dark-theme .crm-pill-tier-bronze { color: #fdba74; }
 html.dark-theme .crm-pill-pts { color: #6ee7b7; }
 html.dark-theme .crm-pill-sem-resp { color: #fca5a5; }
+html.dark-theme .crm-pill-blacklist { background: rgba(153, 27, 27, 0.35); color: #fecaca; border-color: rgba(248, 113, 113, 0.55); }
+.card-oportunidade.is-blacklisted {
+    border-top-color: #991b1b !important;
+    box-shadow: 0 4px 16px rgba(153, 27, 27, 0.14);
+}
+.crm-blacklist-card-banner {
+    background: rgba(153, 27, 27, 0.09);
+    border: 1px solid rgba(220, 38, 38, 0.3);
+    border-radius: 9px;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+    font-size: 0.78rem;
+    color: #991b1b;
+}
+html.dark-theme .crm-blacklist-card-banner {
+    background: rgba(153, 27, 27, 0.22);
+    border-color: rgba(248, 113, 113, 0.35);
+    color: #fecaca;
+}
+.crm-op-blacklist-panel {
+    background: rgba(15, 23, 42, 0.05);
+    border: 1px solid rgba(100, 116, 139, 0.35);
+    border-radius: 14px;
+    padding: 16px;
+}
+html.dark-theme .crm-op-blacklist-panel {
+    background: rgba(15, 23, 42, 0.55);
+    border-color: rgba(248, 113, 113, 0.32);
+}
+.crm-op-blacklist-banner {
+    background: rgba(153, 27, 27, 0.12);
+    border: 1px solid rgba(220, 38, 38, 0.45);
+    color: #991b1b;
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 0.84rem;
+}
+html.dark-theme .crm-op-blacklist-banner {
+    background: rgba(153, 27, 27, 0.28);
+    border-color: rgba(248, 113, 113, 0.5);
+    color: #fecaca;
+}
+.crm-kpi-bl-accent { color: #b91c1c; }
+html.dark-theme .crm-kpi-bl-accent { color: #f87171; }
 html.dark-theme .crm-v-kpi-val,
 html.dark-theme .card-oportunidade h3 { color: #f8fafc !important; }
 html.dark-theme .crm-v-select option { background: #0f172a; color: #f8fafc; }
@@ -488,6 +669,17 @@ html.dark-theme .crm-op-no-resp-panel {
                     <small style="color: var(--text-muted, #64748b); display: block; margin-top: 6px;">Regra Gestor: -<strong id="kpi-regra-desc-pts"><?php echo $ptsDescontoGestor; ?></strong> pts</small>
                 </div>
 
+                <div class="widget-card crm-v-kpi-card is-clickable" onclick="filtrarPorStatusKpi('blacklist')" title="Clique para ver clientes na Blacklist (não querem mais contato)" style="border-left: 5px solid #991b1b;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                        <span class="crm-kpi-bl-accent" style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Blacklist</span>
+                        <div class="crm-kpi-bl-accent" style="width: 34px; height: 34px; border-radius: 50%; background: rgba(185,28,28,0.16); display: flex; align-items: center; justify-content: center;">
+                            <i class="fas fa-ban"></i>
+                        </div>
+                    </div>
+                    <div class="crm-v-kpi-val" id="kpi-blacklist-val"><?php echo $kpiBlacklist; ?></div>
+                    <small style="color: var(--text-muted, #64748b); display: block; margin-top: 6px;">Não querem mais contato</small>
+                </div>
+
                 <div class="widget-card crm-v-kpi-card" style="border-left: 5px solid #8b5cf6;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                         <span style="font-size: 0.78rem; font-weight: 700; color: #8b5cf6; text-transform: uppercase; letter-spacing: 0.5px;">Receita Reposição</span>
@@ -530,7 +722,7 @@ html.dark-theme .crm-op-no-resp-panel {
                     </div>
 
                     <div id="crm-contador-resultados" style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted, #64748b);">
-                        Exibindo <strong id="crm-count-visiveis"><?php echo count($listaExibicao); ?></strong> de <strong><?php echo count($listaExibicao); ?></strong> oportunidade(s)
+                        Exibindo <strong id="crm-count-visiveis"><?php echo $totalNormalAba; ?></strong> de <strong id="crm-count-total-aba"><?php echo $totalNormalAba; ?></strong> <span id="crm-count-unidade-txt">oportunidade(s)</span>
                     </div>
                 </div>
 
@@ -545,9 +737,19 @@ html.dark-theme .crm-op-no-resp-panel {
                             <?php
                             $opcoesBuscaCrm = [];
                             foreach ($listaExibicao as $opItem) {
-                                $opcoesBuscaCrm[trim($opItem['nome_completo'])] = 'Tutor: ' . $opItem['nome_completo'];
-                                $opcoesBuscaCrm[trim($opItem['pet_nome'])] = 'Pet: ' . $opItem['pet_nome'] . ' (' . $opItem['nome_completo'] . ')';
-                                $opcoesBuscaCrm[trim($opItem['nome_produto'])] = 'Ração: ' . $opItem['nome_produto'];
+                                $nomeCliOp = trim((string)$opItem['nome_completo']);
+                                $nomePetOp = trim((string)($opItem['pet_nome'] ?? ''));
+                                $nomeProdOp = trim((string)($opItem['nome_produto'] ?? ''));
+                                if ($nomeCliOp !== '') {
+                                    $sufixoBl = !empty($opItem['crm_blacklist']) ? ' [Blacklist]' : '';
+                                    $opcoesBuscaCrm[$nomeCliOp] = 'Tutor: ' . $nomeCliOp . $sufixoBl;
+                                }
+                                if ($nomePetOp !== '' && empty($opItem['sem_oportunidade'])) {
+                                    $opcoesBuscaCrm[$nomePetOp] = 'Pet: ' . $nomePetOp . ' (' . $nomeCliOp . ')';
+                                }
+                                if ($nomeProdOp !== '') {
+                                    $opcoesBuscaCrm[$nomeProdOp] = 'Ração: ' . $nomeProdOp;
+                                }
                             }
                             foreach ($opcoesBuscaCrm as $valOp => $rotuloOp):
                                 if ($valOp === '') continue;
@@ -562,7 +764,7 @@ html.dark-theme .crm-op-no-resp-panel {
                             <i class="fas fa-filter"></i> Status do Cliente no CRM
                         </label>
                         <select id="filtro-status-crm" class="crm-v-select" data-no-auto-select2="1">
-                            <option value="todos">Todos os Status no CRM (<?php echo count($listaExibicao); ?>)</option>
+                            <option value="todos">Todos os Status no CRM (<?php echo $totalNormalAba; ?>)</option>
                             <?php if ($abaAtiva !== 'historico'): ?>
                                 <option value="esgotada" <?php echo $statusInicialUrl === 'esgotada' ? 'selected' : ''; ?>>Esgotada — Já Acabou (<?php echo $contStatusAba['esgotada']; ?>)</option>
                                 <option value="critica" <?php echo $statusInicialUrl === 'critica' ? 'selected' : ''; ?>>Crítica — Acaba em até 72h (<?php echo $contStatusAba['critica']; ?>)</option>
@@ -576,6 +778,7 @@ html.dark-theme .crm-op-no-resp-panel {
                                 <option value="cancelado" <?php echo $statusInicialUrl === 'cancelado' ? 'selected' : ''; ?>>Cancelada / Sem Retorno (<?php echo $contStatusAba['cancelado']; ?>)</option>
                                 <option value="sem_resposta" <?php echo $statusInicialUrl === 'sem_resposta' ? 'selected' : ''; ?>>Com Registro de Sem Resposta (<?php echo $contStatusAba['sem_resposta']; ?>)</option>
                             <?php endif; ?>
+                            <option value="blacklist" id="opt-status-blacklist" <?php echo $statusInicialUrl === 'blacklist' ? 'selected' : ''; ?>>🚫 Blacklist — Não quer receber contato (<?php echo $kpiBlacklist; ?>)</option>
                         </select>
                     </div>
 
@@ -605,10 +808,18 @@ html.dark-theme .crm-op-no-resp-panel {
 
                 <?php foreach ($listaExibicao as $op):
                     $dias = $op['dias_restantes'];
+                    $isBlacklist = !empty($op['crm_blacklist']);
+                    $isSemOp = !empty($op['sem_oportunidade']);
                     $isFechada = ($op['status'] === 'Venda Fechada');
                     $isCancelada = ($op['status'] === 'Cancelado');
 
-                    if ($isFechada) {
+                    if ($isSemOp) {
+                        $corBadge = '#fecaca';
+                        $bgBadge = '#7f1d1d';
+                        $textoBadge = 'Blacklist • Não Contatar';
+                        $corBorda = '#991b1b';
+                        $corBarra = '#991b1b';
+                    } elseif ($isFechada) {
                         $corBadge = '#475569';
                         $bgBadge = '#e2e8f0';
                         $textoBadge = 'Venda Fechada / Baixada';
@@ -676,6 +887,7 @@ html.dark-theme .crm-op-no-resp-panel {
                         'id'                      => (int)$op['id'],
                         'cliente_id'              => (int)$op['cliente_id'],
                         'produto_id'              => (int)$op['produto_id'],
+                        'sem_oportunidade'        => $isSemOp ? 1 : 0,
                         'status'                  => (string)$op['status'],
                         'status_crm_key'          => (string)$op['status_crm_key'],
                         'texto_badge'             => $textoBadge,
@@ -702,15 +914,22 @@ html.dark-theme .crm-op-no-resp-panel {
                         'tentativas_sem_resposta' => (int)$op['tentativas_sem_resposta'],
                         'ultimo_contato_fmt'      => (string)$op['ultimo_contato_fmt'],
                         'observacao_contato'      => (string)($op['observacao_contato'] ?? ''),
+                        'crm_blacklist'           => $isBlacklist ? 1 : 0,
+                        'crm_blacklist_motivo'    => (string)($op['crm_blacklist_motivo'] ?? ''),
+                        'crm_blacklist_em_fmt'    => (string)($op['crm_blacklist_em_fmt'] ?? ''),
+                        'crm_blacklist_por'       => (string)($op['crm_blacklist_por'] ?? ''),
                         'link_zap'                => $linkZap,
                     ];
                 ?>
-                    <div class="widget-card card-oportunidade"
+                    <div class="widget-card card-oportunidade<?php echo $isBlacklist ? ' is-blacklisted' : ''; ?>"
                          data-op-id="<?php echo (int)$op['id']; ?>"
                          data-cliente-id="<?php echo (int)$op['cliente_id']; ?>"
-                         data-busca="<?php echo htmlspecialchars(strtolower($op['nome_completo'] . ' ' . $op['pet_nome'] . ' ' . $op['nome_produto'] . ' ' . ($op['raca'] ?? '') . ' ' . $op['tier_label']), ENT_QUOTES, 'UTF-8'); ?>"
+                         data-busca="<?php echo htmlspecialchars(strtolower($op['nome_completo'] . ' ' . $op['pet_nome'] . ' ' . $op['nome_produto'] . ' ' . ($op['raca'] ?? '') . ' ' . $op['tier_label'] . ' ' . ($op['crm_blacklist_motivo'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>"
                          data-status-crm="<?php echo htmlspecialchars($op['status_crm_key']); ?>"
                          data-sem-resposta="<?php echo $op['tentativas_sem_resposta'] > 0 ? '1' : '0'; ?>"
+                         data-blacklist="<?php echo $isBlacklist ? '1' : '0'; ?>"
+                         data-blacklist-primary="<?php echo !empty($op['is_blacklist_primary']) ? '1' : '0'; ?>"
+                         data-blacklist-only="<?php echo !empty($op['is_blacklist_only']) ? '1' : '0'; ?>"
                          data-tier-crm="<?php echo htmlspecialchars($op['tier_key']); ?>"
                          data-op-json="<?php echo htmlspecialchars(json_encode($payloadModal, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>"
                          onclick="abrirModalInteracaoCrm(this)"
@@ -720,15 +939,19 @@ html.dark-theme .crm-op-no-resp-panel {
                             <!-- Header do Card: Pet e Badge de Urgência -->
                             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; gap: 10px;">
                                 <div style="display: flex; align-items: center; gap: 10px;">
-                                    <div style="width: 44px; height: 44px; border-radius: 12px; background: <?php echo $ehGato ? 'rgba(219,39,119,0.12)' : 'rgba(37,99,235,0.12)'; ?>; color: <?php echo $ehGato ? '#db2777' : '#2563eb'; ?>; display: flex; align-items: center; justify-content: center; font-size: 1.25rem;">
-                                        <i class="fas <?php echo $ehGato ? 'fa-cat' : 'fa-dog'; ?>"></i>
+                                    <div style="width: 44px; height: 44px; border-radius: 12px; background: <?php echo $isSemOp ? 'rgba(185,28,28,0.16)' : ($ehGato ? 'rgba(219,39,119,0.12)' : 'rgba(37,99,235,0.12)'); ?>; color: <?php echo $isSemOp ? '#dc2626' : ($ehGato ? '#db2777' : '#2563eb'); ?>; display: flex; align-items: center; justify-content: center; font-size: 1.25rem;">
+                                        <i class="fas <?php echo $isSemOp ? 'fa-user-slash' : ($ehGato ? 'fa-cat' : 'fa-dog'); ?>"></i>
                                     </div>
                                     <div>
                                         <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700; color: var(--text-dark, #0f172a); line-height: 1.2;">
-                                            <?php echo htmlspecialchars($op['pet_nome']); ?>
+                                            <?php echo htmlspecialchars($isSemOp ? $op['nome_completo'] : $op['pet_nome']); ?>
                                         </h3>
                                         <small style="color: var(--text-muted, #64748b); font-size: 0.81rem;">
-                                            <?php echo htmlspecialchars($op['raca'] ?? 'Raça mista'); ?> • <strong><?php echo (float)$op['peso_kg']; ?> kg</strong>
+                                            <?php if ($isSemOp): ?>
+                                                <?php echo !empty($op['pet_id']) ? ('Pet: ' . htmlspecialchars($op['pet_nome']) . ' • ' . htmlspecialchars($op['raca'] ?: 'Pet')) : 'Cliente em Blacklist (Não Contatar)'; ?>
+                                            <?php else: ?>
+                                                <?php echo htmlspecialchars($op['raca'] ?? 'Raça mista'); ?> • <strong><?php echo (float)$op['peso_kg']; ?> kg</strong>
+                                            <?php endif; ?>
                                         </small>
                                     </div>
                                 </div>
@@ -738,7 +961,7 @@ html.dark-theme .crm-op-no-resp-panel {
                                 </span>
                             </div>
 
-                            <!-- Dados do Tutor + Tier + Pontos + Selo Sem Resposta -->
+                            <!-- Dados do Tutor + Tier + Pontos + Selo Sem Resposta + Selo Blacklist -->
                             <div class="crm-tutor-box">
                                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 7px;">
                                     <span>
@@ -759,9 +982,26 @@ html.dark-theme .crm-op-no-resp-panel {
                                     <span class="crm-pill-mini crm-pill-sem-resp js-card-sem-resp-pill" style="<?php echo $op['tentativas_sem_resposta'] > 0 ? '' : 'display:none;'; ?>">
                                         <i class="fas fa-user-times"></i> Sem resposta (<span class="js-sem-resp-num"><?php echo (int)$op['tentativas_sem_resposta']; ?></span>x)
                                     </span>
+                                    <span class="crm-pill-mini crm-pill-blacklist js-card-blacklist-pill" style="<?php echo $isBlacklist ? '' : 'display:none;'; ?>">
+                                        <i class="fas fa-ban"></i> Blacklist • Não Contatar
+                                    </span>
                                 </div>
                             </div>
 
+                            <!-- Aviso de Blacklist no Card (visível quando bloqueado) -->
+                            <div class="crm-blacklist-card-banner js-card-blacklist-info" style="<?php echo $isBlacklist ? '' : 'display:none;'; ?>">
+                                <i class="fas fa-ban"></i> <strong>Não deseja receber contato:</strong>
+                                <span class="js-bl-motivo"><?php echo htmlspecialchars($op['crm_blacklist_motivo'] ?: 'Cliente solicitou não receber mais contatos'); ?></span>
+                                <?php if (!empty($op['crm_blacklist_em_fmt'])): ?>
+                                    <div style="font-size: 0.72rem; opacity: 0.85; margin-top: 3px;" class="js-bl-meta">
+                                        Registrado em <?php echo htmlspecialchars($op['crm_blacklist_em_fmt']); ?><?php echo !empty($op['crm_blacklist_por']) ? ' por ' . htmlspecialchars($op['crm_blacklist_por']) : ''; ?>
+                                    </div>
+                                <?php else: ?>
+                                    <div style="font-size: 0.72rem; opacity: 0.85; margin-top: 3px;" class="js-bl-meta"></div>
+                                <?php endif; ?>
+                            </div>
+
+                            <?php if (!$isSemOp): ?>
                             <!-- Barra de Progresso do Consumo do Saco -->
                             <div style="margin-bottom: 14px;">
                                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 0.78rem; font-weight: 600; color: var(--text-muted, #475569);">
@@ -791,26 +1031,36 @@ html.dark-theme .crm-op-no-resp-panel {
                                     <div><i class="fas fa-hourglass-end" style="color: #94a3b8;"></i> Término: <strong><?php echo $op['data_fim_formatada']; ?></strong></div>
                                 </div>
                             </div>
+                            <?php endif; ?>
                         </div>
 
                         <!-- Ações Rápidas (com stopPropagation + Botão para abrir o Modal de Interação) -->
                         <div style="border-top: 1px solid var(--border-color, #e2e8f0); padding-top: 12px; display: flex; flex-direction: column; gap: 8px;">
                             <div style="display: flex; gap: 8px;">
-                                <a href="<?php echo $linkZap; ?>" target="_blank" onclick="event.stopPropagation();" class="btn" style="flex: 1.2; text-align: center; background: #22c55e; color: white; text-decoration: none; padding: 9px 10px; border-radius: 10px; font-weight: 700; font-size: 0.83rem; display: flex; align-items: center; justify-content: center; gap: 6px;">
-                                    <i class="fab fa-whatsapp"></i> Oferecer Ração
-                                </a>
+                                <?php if (!$isSemOp): ?>
+                                    <a href="<?php echo $linkZap; ?>" target="_blank" onclick="event.stopPropagation();" class="btn js-card-btn-zap" style="flex: 1.2; text-align: center; background: #22c55e; color: white; text-decoration: none; padding: 9px 10px; border-radius: 10px; font-weight: 700; font-size: 0.83rem; display: <?php echo $isBlacklist ? 'none' : 'flex'; ?>; align-items: center; justify-content: center; gap: 6px;">
+                                        <i class="fab fa-whatsapp"></i> Oferecer Ração
+                                    </a>
+                                    <span onclick="event.stopPropagation();" class="btn js-card-btn-zap-blocked" title="Cliente na Blacklist — não deseja receber contato" style="flex: 1.2; text-align: center; background: rgba(153,27,27,0.22); color: #fca5a5; border: 1px solid rgba(248,113,113,0.4); padding: 9px 10px; border-radius: 10px; font-weight: 700; font-size: 0.8rem; display: <?php echo $isBlacklist ? 'flex' : 'none'; ?>; align-items: center; justify-content: center; gap: 6px; cursor: not-allowed;">
+                                        <i class="fas fa-ban"></i> Contato Bloqueado
+                                    </span>
 
-                                <a href="vendas.php?cliente_id=<?php echo $op['cliente_id']; ?>&produto_id=<?php echo $op['produto_id']; ?>" onclick="event.stopPropagation();" class="btn" title="Abrir esta venda diretamente no PDV" style="flex: 1; text-align: center; background: #0f172a; color: white; text-decoration: none; padding: 9px 10px; border-radius: 10px; font-weight: 600; font-size: 0.83rem; display: flex; align-items: center; justify-content: center; gap: 6px;">
-                                    <i class="fas fa-cash-register"></i> Repor PDV
-                                </a>
+                                    <a href="vendas.php?cliente_id=<?php echo $op['cliente_id']; ?>&produto_id=<?php echo $op['produto_id']; ?>" onclick="event.stopPropagation();" class="btn" title="Abrir esta venda diretamente no PDV" style="flex: 1; text-align: center; background: #0f172a; color: white; text-decoration: none; padding: 9px 10px; border-radius: 10px; font-weight: 600; font-size: 0.83rem; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                                        <i class="fas fa-cash-register"></i> Repor PDV
+                                    </a>
+                                <?php else: ?>
+                                    <span onclick="event.stopPropagation();" class="btn js-card-btn-zap-blocked" style="flex: 1.4; text-align: center; background: rgba(153,27,27,0.22); color: #fca5a5; border: 1px solid rgba(248,113,113,0.4); padding: 9px 10px; border-radius: 10px; font-weight: 700; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: not-allowed;">
+                                        <i class="fas fa-ban"></i> Contato Bloqueado
+                                    </span>
+                                <?php endif; ?>
 
-                                <a href="relatorio_crm.php?cliente_id=<?php echo (int)$op['cliente_id']; ?>" onclick="event.stopPropagation();" class="btn" title="Ver Histórico Completo e Timeline CRM do Cliente" style="text-align: center; background: #0284c7; color: white; text-decoration: none; padding: 9px 11px; border-radius: 10px; font-weight: 600; font-size: 0.83rem; display: flex; align-items: center; justify-content: center;">
-                                    <i class="fas fa-address-card"></i>
+                                <a href="relatorio_crm.php?cliente_id=<?php echo (int)$op['cliente_id']; ?>" onclick="event.stopPropagation();" class="btn" title="Ver Histórico Completo e Timeline CRM do Cliente" style="text-align: center; background: #0284c7; color: white; text-decoration: none; padding: 9px 11px; border-radius: 10px; font-weight: 600; font-size: 0.83rem; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                                    <i class="fas fa-address-card"></i><?php echo $isSemOp ? ' Dossiê 360°' : ''; ?>
                                 </a>
                             </div>
 
                             <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.76rem; color: var(--text-muted, #64748b); padding-top: 2px;">
-                                <span><i class="fas fa-hand-pointer" style="color: #10b981;"></i> Clique no card para registrar <strong>Sem Resposta</strong> ou <strong>Dar Baixa</strong></span>
+                                <span><i class="fas fa-hand-pointer" style="color: #10b981;"></i> <?php echo $isSemOp ? 'Clique no card para consultar ou <strong>Reativar Contatos</strong>' : 'Clique no card para <strong>Sem Resposta</strong>, <strong>Blacklist</strong> ou <strong>Baixa</strong>'; ?></span>
                                 <i class="fas fa-chevron-right" style="opacity: 0.6;"></i>
                             </div>
                         </div>
@@ -820,9 +1070,9 @@ html.dark-theme .crm-op-no-resp-panel {
 
                 <!-- Estado vazio quando filtros client-side não retornam nenhum card -->
                 <div id="crm-filtro-vazio" style="display: none; grid-column: 1 / -1; text-align: center; padding: 50px 20px; background: var(--bg-widget, #ffffff); border-radius: 16px; border: 2px dashed var(--border-color, #cbd5e1);">
-                    <i class="fas fa-filter" style="font-size: 2rem; color: #94a3b8; margin-bottom: 10px;"></i>
-                    <h3 style="margin: 0 0 6px 0;">Nenhum cliente encontrado com os filtros selecionados</h3>
-                    <p style="color: var(--text-muted, #64748b); margin: 0 0 14px 0; font-size: 0.9rem;">Ajuste o Status no CRM, o Nível VIP ou limpe os filtros para visualizar todas as oportunidades desta aba.</p>
+                    <i class="fas fa-filter" id="crm-vazio-icon" style="font-size: 2rem; color: #94a3b8; margin-bottom: 10px;"></i>
+                    <h3 id="crm-vazio-titulo" style="margin: 0 0 6px 0;">Nenhum cliente encontrado com os filtros selecionados</h3>
+                    <p id="crm-vazio-desc" style="color: var(--text-muted, #64748b); margin: 0 0 14px 0; font-size: 0.9rem;">Ajuste o Status no CRM, o Nível VIP ou limpe os filtros para visualizar todas as oportunidades desta aba.</p>
                     <button type="button" onclick="limparFiltrosCrm()" class="btn btn-primary" style="background: #10b981; border: none; padding: 9px 18px; border-radius: 10px; font-weight: 700;">
                         <i class="fas fa-undo"></i> Limpar Filtros
                     </button>
@@ -892,6 +1142,9 @@ html.dark-theme .crm-op-no-resp-panel {
                 </div>
             </div>
 
+            <!-- Banner de alerta se o cliente estiver na Blacklist -->
+            <div id="m-crm-blacklist-banner" class="crm-op-blacklist-banner" style="display: none;"></div>
+
             <!-- Histórico anterior de sem resposta (se existir) -->
             <div id="m-crm-hist-sem-resp" style="display: none; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.35); border-radius: 10px; padding: 10px 13px; font-size: 0.82rem;"></div>
 
@@ -907,6 +1160,9 @@ html.dark-theme .crm-op-no-resp-panel {
                     <a id="m-crm-btn-zap" href="#" target="_blank" class="btn" style="background: #22c55e; color: #ffffff; text-decoration: none; padding: 11px 14px; border-radius: 11px; font-weight: 700; font-size: 0.86rem; display: flex; align-items: center; justify-content: center; gap: 8px;">
                         <i class="fab fa-whatsapp" style="font-size: 1.1rem;"></i> Oferecer Ração no WhatsApp
                     </a>
+                    <div id="m-crm-btn-zap-blocked" style="display: none; background: rgba(153,27,27,0.18); color: #fca5a5; border: 1px solid rgba(248,113,113,0.4); padding: 11px 14px; border-radius: 11px; font-weight: 700; font-size: 0.84rem; align-items: center; justify-content: center; gap: 8px; cursor: not-allowed;">
+                        <i class="fas fa-ban"></i> WhatsApp Bloqueado (Blacklist)
+                    </div>
                     <a id="m-crm-btn-pdv" href="#" class="btn" style="background: #0f172a; color: #ffffff; text-decoration: none; padding: 11px 14px; border-radius: 11px; font-weight: 700; font-size: 0.86rem; display: flex; align-items: center; justify-content: center; gap: 8px;">
                         <i class="fas fa-cash-register"></i> Repor no PDV
                     </a>
@@ -920,7 +1176,7 @@ html.dark-theme .crm-op-no-resp-panel {
             </div>
 
             <!-- SEÇÃO 2: CLIENTE NÃO RESPONDEU AO CONTATO (DESCONTAR PONTUAÇÃO DEFINIDA PELO GESTOR) -->
-            <div class="crm-op-no-resp-panel">
+            <div class="crm-op-no-resp-panel" id="m-crm-no-resp-section">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
                     <div style="font-weight: 800; font-size: 0.92rem; color: #dc2626; display: flex; align-items: center; gap: 7px;">
                         <i class="fas fa-user-times"></i> Cliente Não Respondeu ao Contato
@@ -967,11 +1223,43 @@ html.dark-theme .crm-op-no-resp-panel {
                     <i class="fas fa-minus-circle"></i> Registrar Não Respondeu &amp; Descontar -<span id="m-crm-btn-pts-txt"><?php echo $ptsDescontoGestor; ?></span> pts
                 </button>
             </div>
+
+            <!-- SEÇÃO 3: BLACKLIST (NÃO QUER MAIS RECEBER CONTATO) -->
+            <div class="crm-op-blacklist-panel" id="m-crm-blacklist-section">
+                <div id="m-crm-bl-add-box">
+                    <div style="font-weight: 800; font-size: 0.9rem; color: var(--text-dark, #0f172a); display: flex; align-items: center; gap: 7px; margin-bottom: 6px;">
+                        <i class="fas fa-ban" style="color: #dc2626;"></i> Blacklist — Cliente Não Quer Mais Receber Contato
+                    </div>
+                    <p style="font-size: 0.79rem; color: var(--text-muted, #64748b); margin: 0 0 10px 0;">
+                        Ao incluir na Blacklist, o cliente sai imediatamente das filas ativas de contato e fica listado no filtro <strong>Blacklist</strong> do CRM.
+                    </p>
+                    <div style="margin-bottom: 10px;">
+                        <label for="m-crm-motivo-blacklist" style="display: block; font-size: 0.75rem; font-weight: 700; color: var(--text-muted, #64748b); margin-bottom: 4px;">
+                            Motivo (opcional)
+                        </label>
+                        <input type="text" id="m-crm-motivo-blacklist" class="form-control" placeholder="Ex: Solicitou não receber mais mensagens pelo WhatsApp / LGPD..." style="width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--border-color, #cbd5e1); background: var(--bg-widget, #ffffff); color: var(--text-dark, #0f172a); font-size: 0.84rem;">
+                    </div>
+                    <button type="button" id="m-crm-btn-add-blacklist" onclick="atualizarBlacklistModalCrm(true)" class="btn" style="width: 100%; background: #7f1d1d; color: #ffffff; border: 1px solid rgba(248,113,113,0.45); padding: 10px 16px; border-radius: 11px; font-weight: 800; font-size: 0.86rem; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;">
+                        <i class="fas fa-ban"></i> Adicionar Cliente à Blacklist (Não Contatar)
+                    </button>
+                </div>
+
+                <div id="m-crm-bl-rem-box" style="display: none;">
+                    <div style="font-weight: 800; font-size: 0.9rem; color: #f87171; display: flex; align-items: center; gap: 7px; margin-bottom: 6px;">
+                        <i class="fas fa-user-slash"></i> Cliente na Blacklist (Não Contatar)
+                    </div>
+                    <p id="m-crm-bl-rem-detalhe" style="font-size: 0.81rem; color: var(--text-muted, #94a3b8); margin: 0 0 12px 0;"></p>
+                    <button type="button" id="m-crm-btn-rem-blacklist" onclick="atualizarBlacklistModalCrm(false)" class="btn" style="width: 100%; background: #059669; color: #ffffff; border: none; padding: 10px 16px; border-radius: 11px; font-weight: 800; font-size: 0.86rem; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;">
+                        <i class="fas fa-user-check"></i> Remover da Blacklist (Reativar Contatos)
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 </div>
 
 <script>
+const crmAbaAtual = <?php echo json_encode($abaAtiva); ?>;
 let crmPtsDescontoGestor = <?php echo (int)$ptsDescontoGestor; ?>;
 let crmModalCardEl = null;
 let crmModalOpData = null;
@@ -985,7 +1273,7 @@ function formatarMoedaCrm(v) {
 }
 
 // ════════════════════════════════════════════════════════════════════════
-// FILTROS COMBINADOS (BUSCA + STATUS DO CLIENTE NO CRM + NÍVEL VIP)
+// FILTROS COMBINADOS (BUSCA + STATUS DO CLIENTE NO CRM + BLACKLIST + TIER)
 // ════════════════════════════════════════════════════════════════════════
 function aplicarFiltrosCrm() {
     const elBusca  = document.getElementById('filtro-rapido');
@@ -998,21 +1286,40 @@ function aplicarFiltrosCrm() {
 
     const cards = document.querySelectorAll('.card-oportunidade');
     let visiveis = 0;
+    let totalElegiveis = 0;
 
     cards.forEach(card => {
         if (card.getAttribute('data-removido') === '1') {
             card.style.display = 'none';
             return;
         }
-        const textoCard   = card.getAttribute('data-busca') || '';
-        const statusCard  = card.getAttribute('data-status-crm') || '';
-        const semRespCard = card.getAttribute('data-sem-resposta') || '0';
-        const tierCard    = card.getAttribute('data-tier-crm') || '';
+        const textoCard     = card.getAttribute('data-busca') || '';
+        const statusCard    = card.getAttribute('data-status-crm') || '';
+        const semRespCard   = card.getAttribute('data-sem-resposta') || '0';
+        const tierCard      = card.getAttribute('data-tier-crm') || '';
+        const isBlCard      = card.getAttribute('data-blacklist') === '1';
+        const isBlPrimary   = card.getAttribute('data-blacklist-primary') === '1';
+        const isBlOnly      = card.getAttribute('data-blacklist-only') === '1';
 
         const okBusca = (termo === '' || textoCard.includes(termo));
-        const okStatus = (status === 'todos')
-            || (status === 'sem_resposta' ? semRespCard === '1' : statusCard === status);
-        const okTier = (tier === 'todos' || tierCard === tier);
+        const okTier  = (tier === 'todos' || tierCard === tier);
+        let okStatus  = false;
+
+        if (status === 'blacklist') {
+            if (isBlCard && isBlPrimary) {
+                totalElegiveis++;
+                okStatus = true;
+            }
+        } else {
+            // Fora do filtro Blacklist: oculta cards exclusivos de blacklist e protege clientes bloqueados das filas ativas
+            if (isBlOnly || (crmAbaAtual !== 'historico' && isBlCard)) {
+                card.style.display = 'none';
+                return;
+            }
+            totalElegiveis++;
+            okStatus = (status === 'todos')
+                || (status === 'sem_resposta' ? semRespCard === '1' : statusCard === status);
+        }
 
         if (okBusca && okStatus && okTier) {
             card.style.display = 'flex';
@@ -1023,10 +1330,26 @@ function aplicarFiltrosCrm() {
     });
 
     const elCount = document.getElementById('crm-count-visiveis');
+    const elTotal = document.getElementById('crm-count-total-aba');
+    const elUnid  = document.getElementById('crm-count-unidade-txt');
     if (elCount) elCount.textContent = String(visiveis);
+    if (elTotal) elTotal.textContent = String(totalElegiveis);
+    if (elUnid)  elUnid.textContent  = (status === 'blacklist') ? 'cliente(s) na Blacklist' : 'oportunidade(s)';
 
     const elVazio = document.getElementById('crm-filtro-vazio');
-    if (elVazio && cards.length > 0) {
+    if (elVazio && (cards.length > 0 || status === 'blacklist')) {
+        const iconV  = document.getElementById('crm-vazio-icon');
+        const titV   = document.getElementById('crm-vazio-titulo');
+        const descV  = document.getElementById('crm-vazio-desc');
+        if (status === 'blacklist' && termo === '' && tier === 'todos') {
+            if (iconV) iconV.className = 'fas fa-ban';
+            if (titV)  titV.textContent = 'Nenhum cliente na Blacklist (Não Contatar)';
+            if (descV) descV.textContent = 'Quando um cliente informar que não deseja mais receber contatos, clique no card dele e selecione "Adicionar Cliente à Blacklist" para movê-lo para esta lista.';
+        } else {
+            if (iconV) iconV.className = 'fas fa-filter';
+            if (titV)  titV.textContent = 'Nenhum cliente encontrado com os filtros selecionados';
+            if (descV) descV.textContent = 'Ajuste o Status no CRM, o Nível VIP ou limpe os filtros para visualizar todas as oportunidades desta aba.';
+        }
         elVazio.style.display = (visiveis === 0) ? 'block' : 'none';
     }
 
@@ -1053,8 +1376,7 @@ function limparFiltrosCrm() {
 }
 
 function filtrarPorStatusKpi(statusKey) {
-    const abaAtual = <?php echo json_encode($abaAtiva); ?>;
-    if ((statusKey === 'em_uso' && abaAtual === 'quentes') || (abaAtual === 'historico' && statusKey !== 'sem_resposta')) {
+    if (statusKey !== 'blacklist' && ((statusKey === 'em_uso' && crmAbaAtual === 'quentes') || (crmAbaAtual === 'historico' && statusKey !== 'sem_resposta'))) {
         window.location.href = 'crm_vendas.php?aba=todas&status_crm=' + encodeURIComponent(statusKey);
         return;
     }
@@ -1064,6 +1386,19 @@ function filtrarPorStatusKpi(statusKey) {
         aplicarFiltrosCrm();
         elStatus.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+}
+
+function atualizarContadoresBlacklistDom() {
+    const idsBl = new Set();
+    document.querySelectorAll('.card-oportunidade[data-blacklist="1"]').forEach(c => {
+        if (c.getAttribute('data-removido') === '1') return;
+        idsBl.add(String(c.getAttribute('data-cliente-id') || ''));
+    });
+    const totalBl = idsBl.size;
+    const kpiBl = document.getElementById('kpi-blacklist-val');
+    if (kpiBl) kpiBl.textContent = String(totalBl);
+    const optBl = document.getElementById('opt-status-blacklist');
+    if (optBl) optBl.textContent = `🚫 Blacklist — Não quer receber contato (${totalBl})`;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -1087,7 +1422,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ════════════════════════════════════════════════════════════════════════
-// MODAL INTERATIVO DO CARD (ATENDIMENTO OU NÃO RESPONDEU COM DESCONTO PTS)
+// MODAL INTERATIVO DO CARD (ATENDIMENTO, NÃO RESPONDEU & BLACKLIST)
 // ════════════════════════════════════════════════════════════════════════
 function atualizarPreviewDescontoModal() {
     if (!crmModalOpData) return;
@@ -1110,6 +1445,44 @@ function atualizarPreviewDescontoModal() {
     }
 }
 
+function renderEstadoBlacklistModal(data) {
+    const isBl = Number(data.crm_blacklist || 0) === 1;
+    const banner = document.getElementById('m-crm-blacklist-banner');
+    const btnZap = document.getElementById('m-crm-btn-zap');
+    const btnZapBlk = document.getElementById('m-crm-btn-zap-blocked');
+    const boxAdd = document.getElementById('m-crm-bl-add-box');
+    const boxRem = document.getElementById('m-crm-bl-rem-box');
+    const remDet = document.getElementById('m-crm-bl-rem-detalhe');
+
+    if (isBl) {
+        const motivoTxt = data.crm_blacklist_motivo || 'Cliente solicitou não receber mais contatos';
+        const metaTxt = data.crm_blacklist_em_fmt
+            ? `Registrado em <strong>${escapeHtmlCrm(data.crm_blacklist_em_fmt)}</strong>${data.crm_blacklist_por ? ` por <strong>${escapeHtmlCrm(data.crm_blacklist_por)}</strong>` : ''}.`
+            : '';
+        if (banner) {
+            banner.style.display = 'block';
+            banner.innerHTML = `<div style="font-weight:800; margin-bottom:4px;"><i class="fas fa-ban"></i> CLIENTE NA BLACKLIST — NÃO QUER MAIS RECEBER CONTATO</div>`
+                + `<div>Motivo: <strong>${escapeHtmlCrm(motivoTxt)}</strong></div>`
+                + (metaTxt ? `<small style="opacity:0.85; display:block; margin-top:3px;">${metaTxt}</small>` : '');
+        }
+        if (btnZap) btnZap.style.display = 'none';
+        if (btnZapBlk) btnZapBlk.style.display = 'flex';
+        if (boxAdd) boxAdd.style.display = 'none';
+        if (boxRem) boxRem.style.display = 'block';
+        if (remDet) {
+            remDet.innerHTML = `Motivo registrado: <strong>${escapeHtmlCrm(motivoTxt)}</strong>.`
+                + (metaTxt ? ` ${metaTxt}` : '')
+                + ` Caso o cliente autorize novamente o contato, remova-o da Blacklist abaixo.`;
+        }
+    } else {
+        if (banner) banner.style.display = 'none';
+        if (btnZap) btnZap.style.display = Number(data.sem_oportunidade || 0) === 1 ? 'none' : 'flex';
+        if (btnZapBlk) btnZapBlk.style.display = 'none';
+        if (boxAdd) boxAdd.style.display = 'block';
+        if (boxRem) boxRem.style.display = 'none';
+    }
+}
+
 function abrirModalInteracaoCrm(cardEl) {
     if (!cardEl) return;
     let data = null;
@@ -1120,16 +1493,25 @@ function abrirModalInteracaoCrm(cardEl) {
     }
     crmModalCardEl = cardEl;
     crmModalOpData = data;
+    const isSemOp = Number(data.sem_oportunidade || 0) === 1;
 
     // Cabeçalho Pet + Urgência + Tutor
     const iconWrap = document.getElementById('m-crm-pet-icon-wrap');
     const iconEl   = document.getElementById('m-crm-pet-icon');
     if (iconWrap && iconEl) {
-        iconWrap.style.background = data.eh_gato ? 'rgba(219,39,119,0.14)' : 'rgba(37,99,235,0.14)';
-        iconWrap.style.color      = data.eh_gato ? '#db2777' : '#2563eb';
-        iconEl.className          = data.eh_gato ? 'fas fa-cat' : 'fas fa-dog';
+        if (isSemOp) {
+            iconWrap.style.background = 'rgba(185,28,28,0.16)';
+            iconWrap.style.color      = '#dc2626';
+            iconEl.className          = 'fas fa-user-slash';
+        } else {
+            iconWrap.style.background = data.eh_gato ? 'rgba(219,39,119,0.14)' : 'rgba(37,99,235,0.14)';
+            iconWrap.style.color      = data.eh_gato ? '#db2777' : '#2563eb';
+            iconEl.className          = data.eh_gato ? 'fas fa-cat' : 'fas fa-dog';
+        }
     }
-    document.getElementById('m-crm-pet-nome').textContent = `${data.pet_nome} (${data.raca} • ${data.peso_kg} kg)`;
+    document.getElementById('m-crm-pet-nome').textContent = isSemOp
+        ? data.nome_completo
+        : `${data.pet_nome} (${data.raca} • ${data.peso_kg} kg)`;
     const badgeEl = document.getElementById('m-crm-status-badge');
     badgeEl.textContent = data.texto_badge;
     badgeEl.style.background = data.bg_badge;
@@ -1140,13 +1522,18 @@ function abrirModalInteracaoCrm(cardEl) {
 
     document.getElementById('m-crm-pontos-atual').textContent = formatarPtsCrm(data.pontos_acumulados);
     document.getElementById('m-crm-tier-label').textContent = `${data.tier_label} · Cashback ${formatarMoedaCrm(data.saldo_cashback)}`;
-    document.getElementById('m-crm-racao-nome').textContent = `${data.nome_produto} — ${formatarMoedaCrm(data.preco_venda)}`;
-    document.getElementById('m-crm-racao-detalhe').innerHTML =
-        `Pacote <strong>${data.tamanho_embalagem_kg} kg</strong> · Consumo <strong>${data.consumo_dia_g}g/dia</strong> (${data.percentual_consumido}%) · Compra ${data.data_compra_formatada} · Término <strong>${data.data_fim_formatada}</strong>`;
+    if (isSemOp) {
+        document.getElementById('m-crm-racao-nome').textContent = 'Sem reposição de ração pendente';
+        document.getElementById('m-crm-racao-detalhe').textContent = 'Cliente listado via filtro Blacklist (Não Contatar). Consulte o Dossiê 360° ou gerencie a Blacklist abaixo.';
+    } else {
+        document.getElementById('m-crm-racao-nome').textContent = `${data.nome_produto} — ${formatarMoedaCrm(data.preco_venda)}`;
+        document.getElementById('m-crm-racao-detalhe').innerHTML =
+            `Pacote <strong>${data.tamanho_embalagem_kg} kg</strong> · Consumo <strong>${data.consumo_dia_g}g/dia</strong> (${data.percentual_consumido}%) · Compra ${data.data_compra_formatada} · Término <strong>${data.data_fim_formatada}</strong>`;
+    }
 
     // Histórico prévio de sem resposta
     const elHist = document.getElementById('m-crm-hist-sem-resp');
-    if (data.tentativas_sem_resposta > 0) {
+    if (!isSemOp && data.tentativas_sem_resposta > 0) {
         elHist.style.display = 'block';
         elHist.innerHTML = `<i class="fas fa-exclamation-circle" style="color:#d97706;"></i> Este cliente já possui <strong>${data.tentativas_sem_resposta} registro(s) de contato sem resposta</strong> nesta oportunidade`
             + (data.ultimo_contato_fmt ? ` (último em <strong>${escapeHtmlCrm(data.ultimo_contato_fmt)}</strong>)` : '')
@@ -1157,11 +1544,15 @@ function abrirModalInteracaoCrm(cardEl) {
 
     // Links de ação já presentes
     document.getElementById('m-crm-btn-zap').href = data.link_zap;
-    document.getElementById('m-crm-btn-pdv').href = `vendas.php?cliente_id=${data.cliente_id}&produto_id=${data.produto_id}`;
+    const btnPdv = document.getElementById('m-crm-btn-pdv');
+    if (btnPdv) {
+        btnPdv.href = `vendas.php?cliente_id=${data.cliente_id}&produto_id=${data.produto_id}`;
+        btnPdv.style.display = isSemOp ? 'none' : 'flex';
+    }
     document.getElementById('m-crm-btn-dossie').href = `relatorio_crm.php?cliente_id=${data.cliente_id}`;
 
     const btnBaixa = document.getElementById('m-crm-btn-baixa');
-    if (data.status === 'Pendente') {
+    if (!isSemOp && data.status === 'Pendente') {
         btnBaixa.style.display = 'flex';
         btnBaixa.disabled = false;
         btnBaixa.innerHTML = '<i class="fas fa-check-circle"></i> Marcar Resolvida / Dar Baixa';
@@ -1169,15 +1560,21 @@ function abrirModalInteracaoCrm(cardEl) {
         btnBaixa.style.display = 'none';
     }
 
-    // Limpa campos do painel "Não Respondeu"
+    const secNoResp = document.getElementById('m-crm-no-resp-section');
+    if (secNoResp) secNoResp.style.display = isSemOp ? 'none' : 'block';
+
+    // Limpa campos do painel "Não Respondeu" e "Blacklist"
     const fb = document.getElementById('m-crm-feedback');
     fb.style.display = 'none';
     document.getElementById('m-crm-obs-nao-resp').value = '';
     document.getElementById('m-crm-chk-encerrar-op').checked = false;
+    const inpMotBl = document.getElementById('m-crm-motivo-blacklist');
+    if (inpMotBl) inpMotBl.value = '';
 
     const btnNaoResp = document.getElementById('m-crm-btn-nao-respondeu');
     btnNaoResp.disabled = false;
 
+    renderEstadoBlacklistModal(data);
     atualizarPreviewDescontoModal();
     document.getElementById('modal-interacao-crm').classList.add('is-open');
 }
@@ -1365,6 +1762,110 @@ function salvarRegraDescontoGestor() {
         }
     })
     .catch(() => mostrarFeedbackModalCrm(false, 'Erro de comunicação ao salvar regra do Gestor.'));
+}
+
+function atualizarBlacklistModalCrm(bloquear) {
+    if (!crmModalOpData || !crmModalCardEl) return;
+
+    const acaoTxt = bloquear
+        ? `Confirmar inclusão de "${crmModalOpData.nome_completo}" na Blacklist (Não Contatar)?\n\nEste cliente sairá das filas ativas de contato e aparecerá no filtro Blacklist do CRM.`
+        : `Remover "${crmModalOpData.nome_completo}" da Blacklist e reativar contatos no CRM?`;
+    if (!confirm(acaoTxt)) return;
+
+    const motivo = bloquear ? ((document.getElementById('m-crm-motivo-blacklist')?.value || '').trim()) : '';
+    const btn = document.getElementById(bloquear ? 'm-crm-btn-add-blacklist' : 'm-crm-btn-rem-blacklist');
+    const htmlOrig = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Atualizando Blacklist...';
+    }
+
+    fetch('api_fidelidade.php?acao=atualizar_blacklist_crm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            cliente_id: crmModalOpData.cliente_id,
+            blacklist: bloquear ? 1 : 0,
+            motivo: motivo
+        })
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = htmlOrig;
+        }
+        if (!res.success) {
+            mostrarFeedbackModalCrm(false, res.message || 'Não foi possível atualizar a Blacklist.');
+            return;
+        }
+
+        const isBl = Number(res.crm_blacklist || 0) === 1;
+        crmModalOpData.crm_blacklist = isBl ? 1 : 0;
+        crmModalOpData.crm_blacklist_motivo = res.crm_blacklist_motivo || '';
+        crmModalOpData.crm_blacklist_em_fmt = res.crm_blacklist_em_fmt || '';
+        crmModalOpData.crm_blacklist_por = res.crm_blacklist_por || '';
+
+        // Atualiza TODOS os cards deste mesmo cliente na grade
+        let marcouPrimario = false;
+        document.querySelectorAll(`.card-oportunidade[data-cliente-id="${crmModalOpData.cliente_id}"]`).forEach(cEl => {
+            cEl.setAttribute('data-blacklist', isBl ? '1' : '0');
+            if (isBl && !marcouPrimario) {
+                cEl.setAttribute('data-blacklist-primary', '1');
+                marcouPrimario = true;
+            } else {
+                cEl.setAttribute('data-blacklist-primary', '0');
+            }
+            cEl.classList.toggle('is-blacklisted', isBl);
+
+            try {
+                const j = JSON.parse(cEl.getAttribute('data-op-json') || '{}');
+                j.crm_blacklist = isBl ? 1 : 0;
+                j.crm_blacklist_motivo = crmModalOpData.crm_blacklist_motivo;
+                j.crm_blacklist_em_fmt = crmModalOpData.crm_blacklist_em_fmt;
+                j.crm_blacklist_por = crmModalOpData.crm_blacklist_por;
+                cEl.setAttribute('data-op-json', JSON.stringify(j));
+            } catch (e) {}
+
+            const pillBl = cEl.querySelector('.js-card-blacklist-pill');
+            if (pillBl) pillBl.style.display = isBl ? 'inline-flex' : 'none';
+
+            const infoBl = cEl.querySelector('.js-card-blacklist-info');
+            if (infoBl) {
+                infoBl.style.display = isBl ? 'block' : 'none';
+                const mEl = infoBl.querySelector('.js-bl-motivo');
+                const metaEl = infoBl.querySelector('.js-bl-meta');
+                if (mEl) mEl.textContent = crmModalOpData.crm_blacklist_motivo || 'Cliente solicitou não receber mais contatos';
+                if (metaEl) {
+                    metaEl.textContent = crmModalOpData.crm_blacklist_em_fmt
+                        ? `Registrado em ${crmModalOpData.crm_blacklist_em_fmt}${crmModalOpData.crm_blacklist_por ? ' por ' + crmModalOpData.crm_blacklist_por : ''}`
+                        : '';
+                }
+            }
+
+            const btnZ = cEl.querySelector('.js-card-btn-zap');
+            const btnZBlk = cEl.querySelector('.js-card-btn-zap-blocked');
+            if (btnZ) btnZ.style.display = isBl ? 'none' : 'flex';
+            if (btnZBlk) btnZBlk.style.display = isBl ? 'flex' : 'none';
+
+            // Se era um card exclusivo da Blacklist e foi removido, marca para sair da lista
+            if (!isBl && cEl.getAttribute('data-blacklist-only') === '1') {
+                cEl.setAttribute('data-removido', '1');
+            }
+        });
+
+        renderEstadoBlacklistModal(crmModalOpData);
+        atualizarContadoresBlacklistDom();
+        aplicarFiltrosCrm();
+        mostrarFeedbackModalCrm(true, res.message);
+    })
+    .catch(() => {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = htmlOrig;
+        }
+        mostrarFeedbackModalCrm(false, 'Erro de comunicação ao atualizar a Blacklist.');
+    });
 }
 </script>
 

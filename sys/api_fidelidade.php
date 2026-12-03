@@ -947,6 +947,30 @@ try {
         exit;
     }
 
+    if ($acao === 'atualizar_blacklist_crm') {
+        $params = !empty($inputData) ? $inputData : $_POST;
+        $cliId = (int)($params['cliente_id'] ?? 0);
+        $bloquear = !empty($params['blacklist']) && (string)$params['blacklist'] !== '0';
+        $motivo = trim((string)($params['motivo'] ?? ''));
+
+        if ($cliId <= 0) {
+            echo json_encode(['success' => false, 'message' => 'Cliente não informado para atualizar Blacklist.']);
+            exit;
+        }
+        $operador = $_SESSION['usuario_nome'] ?? 'Operador';
+        $resBl = crmAtualizarBlacklistCliente(
+            $pdo,
+            (int)$id_loja_fid,
+            $cliId,
+            $bloquear,
+            $motivo,
+            $operador,
+            $ids_clientes
+        );
+        echo json_encode($resBl);
+        exit;
+    }
+
     echo json_encode(['success' => false, 'message' => 'Ação não reconhecida.']);
 
 } catch (Exception $e) {

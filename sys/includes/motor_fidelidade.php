@@ -1793,10 +1793,127 @@ if (!function_exists('crmObterConfigPontuacaoAtividades')) {
     }
 
     /**
+     * Garante idempotentemente as colunas de Blacklist (Opt-out / Não Contatar) na tabela clientes.
+     */
+    function crmGarantirColunasBlacklistCliente(PDO $pdo): void {
+        static $verificadoBl = false;
+        if ($verificadoBl) {
+            return;
+        }
+        $verificadoBl = true;
+        try {
+            $colsCli = $pdo->query("SHOW COLUMNS FROM clientes")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('crm_blacklist', $colsCli, true)) {
+                $pdo->exec("ALTER TABLE clientes ADD COLUMN crm_blacklist TINYINT(1) NOT NULL DEFAULT 0 AFTER email");
+            }
+            if (!in_array('crm_blacklist_motivo', $colsCli, true)) {
+                $pdo->exec("ALTER TABLE clientes ADD COLUMN crm_blacklist_motivo VARCHAR(255) NULL DEFAULT NULL AFTER crm_blacklist");
+            }
+            if (!in_array('crm_blacklist_em', $colsCli, true)) {
+                $pdo->exec("ALTER TABLE clientes ADD COLUMN crm_blacklist_em DATETIME NULL DEFAULT NULL AFTER crm_blacklist_motivo");
+            }
+            if (!in_array('crm_blacklist_por', $colsCli, true)) {
+                $pdo->exec("ALTER TABLE clientes ADD COLUMN crm_blacklist_por VARCHAR(120) NULL DEFAULT NULL AFTER crm_blacklist_em");
+            }
+        } catch (Throwable $e) {}
+    }
+
+    /**
+     * Inclui ou remove um cliente da Blacklist CRM (clientes que não querem mais receber contato).
+     */
+    function crmAtualizarBlacklistCliente(
+        PDO $pdo,
+        int $idLojaFid,
+        int $clienteId,
+        bool $bloquear,
+        string $motivo,
+        string $operador,
+        array $idsLojasPermitidas = []
+    ): array {
+        crmGarantirColunasBlacklistCliente($pdo);
+        crmGarantirColunasContatoOportunidade($pdo);
+
+        if ($clienteId <= 0) {
+            return ['success' => false, 'message' => 'Cliente inválido para atualizar Blacklist.'];
+        }
+
+        $whereLoja = '';
+        if (!empty($idsLojasPermitidas)) {
+            $inL = implode(',', array_map('intval', $idsLojasPermitidas));
+            $whereLoja = " AND instituicao_id IN ({$inL})";
+        }
+
+        $stCli = $pdo->prepare("SELECT id, nome_completo, instituicao_id FROM clientes WHERE id = ?{$whereLoja} LIMIT 1");
+        $stCli->execute([$clienteId]);
+        $cliRow = $stCli->fetch(PDO::FETCH_ASSOC);
+        if (!$cliRow) {
+            return ['success' => false, 'message' => 'Cliente não encontrado nesta unidade.'];
+        }
+
+        $agoraSql = date('Y-m-d H:i:s');
+        $motivoLimpo = mb_substr(trim($motivo), 0, 250, 'UTF-8');
+        $operadorLimpo = mb_substr(trim($operador) ?: 'Operador', 0, 115, 'UTF-8');
+
+        if ($bloquear) {
+            $motivoFinal = $motivoLimpo !== '' ? $motivoLimpo : 'Cliente solicitou não receber mais contatos';
+            $pdo->prepare("UPDATE clientes
+                           SET crm_blacklist = 1,
+                               crm_blacklist_motivo = ?,
+                               crm_blacklist_em = ?,
+                               crm_blacklist_por = ?
+                           WHERE id = ?")
+                ->execute([$motivoFinal, $agoraSql, $operadorLimpo, $clienteId]);
+
+            $descTx = "Cliente incluído na Blacklist CRM (Não Contatar): {$motivoFinal}";
+            try {
+                $pdo->prepare("INSERT INTO fidelidade_transacoes (instituicao_id, cliente_id, tipo, quantidade, valor_recompensa, descricao, usuario_operador, data_transacao)
+                               VALUES (?, ?, 'penalidade_contato', 0, 0, ?, ?, ?)")
+                    ->execute([$idLojaFid, $clienteId, $descTx, $operadorLimpo, $agoraSql]);
+            } catch (Throwable $eTx) {}
+
+            return [
+                'success'              => true,
+                'cliente_id'           => $clienteId,
+                'crm_blacklist'        => 1,
+                'crm_blacklist_motivo' => $motivoFinal,
+                'crm_blacklist_em_fmt' => date('d/m/Y H:i', strtotime($agoraSql)),
+                'crm_blacklist_por'    => $operadorLimpo,
+                'message'              => "{$cliRow['nome_completo']} foi adicionado(a) à Blacklist CRM (não receberá mais contatos).",
+            ];
+        }
+
+        $pdo->prepare("UPDATE clientes
+                       SET crm_blacklist = 0,
+                           crm_blacklist_motivo = NULL,
+                           crm_blacklist_em = NULL,
+                           crm_blacklist_por = NULL
+                       WHERE id = ?")
+            ->execute([$clienteId]);
+
+        $descTx = "Cliente removido da Blacklist CRM (Contatos reativados)" . ($motivoLimpo !== '' ? ": {$motivoLimpo}" : '');
+        try {
+            $pdo->prepare("INSERT INTO fidelidade_transacoes (instituicao_id, cliente_id, tipo, quantidade, valor_recompensa, descricao, usuario_operador, data_transacao)
+                           VALUES (?, ?, 'acumulo_pontos', 0, 0, ?, ?, ?)")
+                ->execute([$idLojaFid, $clienteId, $descTx, $operadorLimpo, $agoraSql]);
+        } catch (Throwable $eTx) {}
+
+        return [
+            'success'              => true,
+            'cliente_id'           => $clienteId,
+            'crm_blacklist'        => 0,
+            'crm_blacklist_motivo' => '',
+            'crm_blacklist_em_fmt' => '',
+            'crm_blacklist_por'    => '',
+            'message'              => "{$cliRow['nome_completo']} foi removido(a) da Blacklist CRM e voltou a ficar liberado(a) para contatos.",
+        ];
+    }
+
+    /**
      * Garante idempotentemente as colunas de rastreio de "Sem Resposta" em oportunidades_venda
      * e o tipo 'penalidade_contato' no ENUM fidelidade_transacoes.tipo.
      */
     function crmGarantirColunasContatoOportunidade(PDO $pdo): void {
+        crmGarantirColunasBlacklistCliente($pdo);
         static $verificado = false;
         if ($verificado) {
             return;
