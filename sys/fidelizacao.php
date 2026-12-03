@@ -501,6 +501,361 @@ include 'includes/_head.php';
         padding: 25px;
         box-shadow: 0 10px 30px rgba(0,0,0,0.25);
     }
+
+    /* ── DARK MODE COMPLETO DA TELA FIDELIZAÇÃO & MODAIS ── */
+    html.dark-theme .fid-top-nav {
+        border-bottom-color: var(--border-color, #22324f);
+    }
+    html.dark-theme .fid-tab-btn {
+        background: #131f37;
+        color: #cbd5e1;
+        border-color: #22324f;
+    }
+    html.dark-theme .fid-tab-btn:hover {
+        background: #1e2c4a;
+        color: #ffffff;
+    }
+    html.dark-theme .page-header p {
+        color: #94a3b8 !important;
+    }
+    html.dark-theme .fid-tab-btn.active {
+        background: #0d9488;
+        color: #ffffff;
+        border-color: #14b8a6;
+    }
+    html.dark-theme .fid-hub-card,
+    html.dark-theme .fid-config-details,
+    html.dark-theme .fid-regra-card,
+    html.dark-theme .promo-card,
+    html.dark-theme .fid-empty-box,
+    html.dark-theme #tab-promos > .widget-card,
+    html.dark-theme #tab-catalogo .widget-card,
+    html.dark-theme #tab-auditoria .widget-card {
+        background: var(--bg-widget, #131f37) !important;
+        border-color: var(--border-color, #22324f) !important;
+        color: var(--text-dark, #f1f5f9) !important;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28) !important;
+    }
+    html.dark-theme .fid-hub-card h2,
+    html.dark-theme #tab-promos h3,
+    html.dark-theme .promo-title,
+    html.dark-theme .form-section-title,
+    html.dark-theme .fid-config-details summary,
+    html.dark-theme #tab-catalogo h4,
+    html.dark-theme #tab-catalogo strong,
+    html.dark-theme .fid-empty-box h3 {
+        color: #f1f5f9 !important;
+    }
+    html.dark-theme .form-section-title {
+        border-bottom-color: #22324f !important;
+    }
+    html.dark-theme .fid-hub-card p,
+    html.dark-theme #tab-promos p,
+    html.dark-theme .promo-desc,
+    html.dark-theme #tab-catalogo p,
+    html.dark-theme #tab-auditoria p,
+    html.dark-theme .fid-regra-meta {
+        color: #94a3b8 !important;
+    }
+    html.dark-theme .fid-regra-meta strong {
+        color: #e2e8f0 !important;
+    }
+    html.dark-theme .fid-regra-status.is-ativa {
+        color: #34d399 !important;
+    }
+    html.dark-theme .fid-presets-box {
+        background: #0c1527 !important;
+        border-color: #26395b !important;
+    }
+    html.dark-theme .fid-presets-box strong {
+        color: #94a3b8 !important;
+    }
+    html.dark-theme .btn-preset-regra {
+        background: #162440 !important;
+        border-color: #283b5f !important;
+        color: #e2e8f0 !important;
+        transition: all 0.18s ease;
+    }
+    html.dark-theme .btn-preset-regra:hover {
+        background: #1e3156 !important;
+        border-color: #14b8a6 !important;
+        color: #ffffff !important;
+    }
+    html.dark-theme .fid-regra-card:hover {
+        border-color: #2dd4bf !important;
+        transform: translateY(-2px);
+    }
+    html.dark-theme .fid-regra-mec-pill {
+        background: rgba(148, 163, 184, 0.14) !important;
+        color: #cbd5e1 !important;
+    }
+    html.dark-theme .fid-regra-badge-pol {
+        background: rgba(20, 184, 166, 0.14) !important;
+        color: #5eead4 !important;
+        border-color: rgba(45, 212, 191, 0.32) !important;
+    }
+    html.dark-theme .fid-regra-badge-neutral {
+        background: rgba(148, 163, 184, 0.14) !important;
+        color: #cbd5e1 !important;
+        border-color: rgba(148, 163, 184, 0.25) !important;
+    }
+    html.dark-theme .fid-regra-badge-ciclo {
+        background: rgba(59, 130, 246, 0.18) !important;
+        color: #93c5fd !important;
+    }
+    html.dark-theme .fid-badge-trava-tier {
+        background: rgba(168, 85, 247, 0.2) !important;
+        color: #d8b4fe !important;
+        border-color: rgba(192, 132, 252, 0.4) !important;
+    }
+    html.dark-theme .fid-badge-trava-pts {
+        background: rgba(234, 179, 8, 0.18) !important;
+        color: #fde047 !important;
+        border-color: rgba(250, 204, 21, 0.35) !important;
+    }
+    html.dark-theme .fid-regra-divider,
+    html.dark-theme .fid-regra-actions,
+    html.dark-theme .promo-price-row,
+    html.dark-theme .fid-config-inner {
+        border-color: #22324f !important;
+    }
+    html.dark-theme .fid-regra-actions .btn-secondary,
+    html.dark-theme #modal-construtor-regra .btn-secondary,
+    html.dark-theme #promo-modal .btn-secondary {
+        background: #1e2c4a !important;
+        color: #e2e8f0 !important;
+        border: 1px solid #334a70 !important;
+    }
+    html.dark-theme .fid-regra-actions .btn-secondary:hover,
+    html.dark-theme #modal-construtor-regra .btn-secondary:hover,
+    html.dark-theme #promo-modal .btn-secondary:hover {
+        background: #273a61 !important;
+        color: #ffffff !important;
+    }
+    html.dark-theme .fid-btn-cartao {
+        background: rgba(56, 189, 248, 0.16) !important;
+        color: #7dd3fc !important;
+    }
+    html.dark-theme .fid-btn-excluir,
+    html.dark-theme .btn-delete-promo,
+    html.dark-theme #btn-remover-img-fundo-regra {
+        background: rgba(239, 68, 68, 0.16) !important;
+        color: #fca5a5 !important;
+        border-color: rgba(248, 113, 113, 0.3) !important;
+    }
+    html.dark-theme .btn-edit-promo {
+        background: #1e2c4a !important;
+        color: #e2e8f0 !important;
+        border-color: #334155 !important;
+    }
+    html.dark-theme .promo-banner {
+        background: #0c1527 !important;
+    }
+    html.dark-theme .promo-banner-placeholder {
+        background: linear-gradient(135deg, #0f172a, #1e293b) !important;
+        color: #475569 !important;
+    }
+    html.dark-theme .promo-prod-tag {
+        color: #60a5fa !important;
+    }
+    html.dark-theme .promo-new-price {
+        color: #34d399 !important;
+    }
+    html.dark-theme #form-fidelidade-config label {
+        color: #cbd5e1 !important;
+    }
+    html.dark-theme #form-fidelidade-config input:not([type="checkbox"]),
+    html.dark-theme #form-fidelidade-config select {
+        background: #091122 !important;
+        color: #f1f5f9 !important;
+        border-color: #26395b !important;
+    }
+    html.dark-theme #tab-catalogo .data-table thead tr,
+    html.dark-theme #tab-catalogo .data-table tbody tr,
+    html.dark-theme #tab-auditoria .data-table thead tr,
+    html.dark-theme #tab-auditoria .data-table tbody tr {
+        border-color: #22324f !important;
+    }
+    html.dark-theme #tab-catalogo .data-table th,
+    html.dark-theme #tab-auditoria .data-table th {
+        color: #94a3b8 !important;
+    }
+    html.dark-theme #tab-catalogo .data-table td,
+    html.dark-theme #tab-auditoria .data-table td {
+        color: #e2e8f0 !important;
+    }
+    html.dark-theme .fid-cat-pts {
+        background: rgba(234, 179, 8, 0.18) !important;
+        color: #fde047 !important;
+    }
+    html.dark-theme #tab-auditoria .kpi-card .card-icon[style*="fee2e2"] {
+        background: rgba(239, 68, 68, 0.18) !important;
+        color: #f87171 !important;
+    }
+    html.dark-theme .fid-cat-box,
+    html.dark-theme .toggle-row {
+        background: #0c1527 !important;
+        border-color: #22324f !important;
+        color: #cbd5e1 !important;
+    }
+    html.dark-theme .fid-cat-box div {
+        color: #94a3b8 !important;
+    }
+    html.dark-theme .fid-cat-box .badge[style*="dcfce7"] {
+        background: rgba(34, 197, 94, 0.18) !important;
+        color: #4ade80 !important;
+    }
+    html.dark-theme .fid-cat-box .badge[style*="fef3c7"] {
+        background: rgba(245, 158, 11, 0.18) !important;
+        color: #fbbf24 !important;
+    }
+    html.dark-theme .fid-tier-bronze {
+        background: rgba(205, 127, 50, 0.12) !important;
+        border-color: rgba(205, 127, 50, 0.35) !important;
+    }
+    html.dark-theme .fid-tier-bronze strong,
+    html.dark-theme .fid-tier-bronze span,
+    html.dark-theme .fid-tier-bronze div {
+        color: #fdba74 !important;
+    }
+    html.dark-theme .fid-tier-prata {
+        background: rgba(148, 163, 184, 0.12) !important;
+        border-color: rgba(148, 163, 184, 0.32) !important;
+    }
+    html.dark-theme .fid-tier-prata strong,
+    html.dark-theme .fid-tier-prata span,
+    html.dark-theme .fid-tier-prata div {
+        color: #cbd5e1 !important;
+    }
+    html.dark-theme .fid-tier-ouro {
+        background: rgba(245, 158, 11, 0.13) !important;
+        border-color: rgba(250, 204, 21, 0.35) !important;
+    }
+    html.dark-theme .fid-tier-ouro strong,
+    html.dark-theme .fid-tier-ouro span,
+    html.dark-theme .fid-tier-ouro div {
+        color: #fde047 !important;
+    }
+
+    /* Modais Nova Regra & Nova Promoção em Tema Escuro */
+    html.dark-theme #modal-construtor-regra,
+    html.dark-theme #promo-modal {
+        background: rgba(4, 9, 20, 0.82) !important;
+    }
+    html.dark-theme #modal-construtor-regra .modal-content,
+    html.dark-theme #promo-modal .modal-content {
+        background: #0f1a2e !important;
+        color: #f1f5f9 !important;
+        border: 1px solid #26395b !important;
+        box-shadow: 0 25px 60px rgba(0, 0, 0, 0.65) !important;
+    }
+    html.dark-theme #modal-construtor-regra h3,
+    html.dark-theme #modal-construtor-regra h4,
+    html.dark-theme #promo-modal h3 {
+        color: #f8fafc !important;
+    }
+    html.dark-theme #modal-construtor-regra label,
+    html.dark-theme #promo-modal label {
+        color: #cbd5e1 !important;
+    }
+    html.dark-theme #modal-construtor-regra small,
+    html.dark-theme #promo-modal small {
+        color: #94a3b8 !important;
+    }
+    html.dark-theme #modal-card-live-preview small {
+        color: rgba(255, 255, 255, 0.88) !important;
+    }
+    html.dark-theme #modal-construtor-regra input[type="checkbox"],
+    html.dark-theme #promo-modal input[type="checkbox"],
+    html.dark-theme .fid-regra-card input[type="checkbox"] {
+        accent-color: #14b8a6;
+    }
+    html.dark-theme #modal-construtor-regra input[type="color"] {
+        border: 1px solid #334a70 !important;
+        background: #091122 !important;
+    }
+    html.dark-theme #modal-construtor-regra input:not([type="checkbox"]):not([type="color"]):not([type="file"]),
+    html.dark-theme #modal-construtor-regra select,
+    html.dark-theme #modal-construtor-regra textarea,
+    html.dark-theme #promo-modal input:not([type="checkbox"]):not([type="color"]):not([type="file"]),
+    html.dark-theme #promo-modal select,
+    html.dark-theme #promo-modal textarea {
+        background: #091122 !important;
+        color: #f1f5f9 !important;
+        border-color: #26395b !important;
+    }
+    html.dark-theme #modal-construtor-regra input:focus,
+    html.dark-theme #modal-construtor-regra select:focus,
+    html.dark-theme #promo-modal input:focus,
+    html.dark-theme #promo-modal select:focus,
+    html.dark-theme #promo-modal textarea:focus {
+        border-color: #14b8a6 !important;
+        outline: none;
+    }
+    html.dark-theme #modal-construtor-regra .fid-modal-header,
+    html.dark-theme #modal-construtor-regra .fid-modal-footer,
+    html.dark-theme #promo-modal .fid-modal-header {
+        border-color: #22324f !important;
+    }
+    html.dark-theme .fid-modal-box-5b {
+        background: rgba(20, 184, 166, 0.08) !important;
+        border-color: rgba(45, 212, 191, 0.28) !important;
+    }
+    html.dark-theme .fid-modal-box-5b > label {
+        color: #2dd4bf !important;
+    }
+    html.dark-theme .fid-modal-box-5c {
+        background: rgba(139, 92, 246, 0.11) !important;
+        border-color: rgba(167, 139, 250, 0.34) !important;
+    }
+    html.dark-theme .fid-modal-box-5c .fid-box-5c-title {
+        color: #c4b5fd !important;
+    }
+    html.dark-theme #regra-trava-resumo-badge {
+        background: rgba(139, 92, 246, 0.24) !important;
+        color: #ddd6fe !important;
+    }
+    html.dark-theme .fid-tier-pill-opt {
+        background: #0b1326 !important;
+        border-color: rgba(167, 139, 250, 0.4) !important;
+        color: #f1f5f9 !important;
+    }
+    html.dark-theme .fid-tier-pill-opt:hover {
+        border-color: #a78bfa !important;
+        background: #172340 !important;
+    }
+    html.dark-theme .fid-modal-box-promo-pol {
+        background: rgba(225, 29, 72, 0.1) !important;
+        border-color: rgba(244, 63, 94, 0.32) !important;
+    }
+    html.dark-theme .fid-modal-box-promo-pol > label {
+        color: #fda4af !important;
+    }
+    html.dark-theme .fid-modal-col-preview,
+    html.dark-theme #box-dias-semana {
+        background: #0b1326 !important;
+        border-color: #22324f !important;
+    }
+    html.dark-theme .fid-upload-dropzone {
+        background: #131f37 !important;
+        border-color: #334a70 !important;
+    }
+    html.dark-theme #regra-img-thumb-box {
+        background: #1e2c4a !important;
+        color: #94a3b8 !important;
+    }
+    html.dark-theme #regra-img-nome-arquivo {
+        color: #e2e8f0 !important;
+    }
+    html.dark-theme #promo-img-input {
+        background: #091122 !important;
+        border-color: #334a70 !important;
+        color: #cbd5e1 !important;
+    }
+    html.dark-theme #promo-preco-calculado {
+        background: #091122 !important;
+        color: #34d399 !important;
+    }
 </style>
 
 <?php include 'includes/_sidebar.php'; ?>
@@ -556,7 +911,7 @@ include 'includes/_head.php';
             <div class="tab-content-panel active" id="tab-cartao">
                 
                 <!-- TOP BAR DO HUB MODULAR -->
-                <div class="widget-card" style="margin-bottom: 22px; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; padding: 22px;">
+                <div class="widget-card fid-hub-card" style="margin-bottom: 22px; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; padding: 22px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px; margin-bottom: 18px;">
                         <div>
                             <h2 style="font-size: 1.25rem; color: #0f172a; margin-bottom: 4px; display: flex; align-items: center; gap: 8px;">
@@ -574,7 +929,7 @@ include 'includes/_head.php';
                     </div>
 
                     <!-- PRESETS RÁPIDOS EM 1 CLIQUE -->
-                    <div style="background: #f8fafc; border-radius: 12px; padding: 14px 16px; border: 1px dashed #cbd5e1;">
+                    <div class="fid-presets-box" style="background: #f8fafc; border-radius: 12px; padding: 14px 16px; border: 1px dashed #cbd5e1;">
                         <strong style="font-size: 0.8rem; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; display: block; margin-bottom: 10px;">
                             <i class="fas fa-magic" style="color: #f59e0b;"></i> Modelos Prontos (Clique para criar ou pré-configurar):
                         </strong>
@@ -606,11 +961,11 @@ include 'includes/_head.php';
                 </div>
 
                 <!-- SEÇÃO COLAPSÁVEL: CONFIGURAÇÕES GLOBAIS LEGADAS & ESTILO PADRÃO -->
-                <details style="background: #ffffff; border-radius: 14px; border: 1px solid #e2e8f0; padding: 18px; margin-top: 20px;">
+                <details class="fid-config-details" style="background: #ffffff; border-radius: 14px; border: 1px solid #e2e8f0; padding: 18px; margin-top: 20px;">
                     <summary style="font-weight: 700; color: #334155; cursor: pointer; display: flex; align-items: center; gap: 8px;">
                         <i class="fas fa-sliders-h" style="color: #64748b;"></i> Configurações Globais & Parâmetros Base do Cartão
                     </summary>
-                    <div style="margin-top: 18px; border-top: 1px solid #f1f5f9; padding-top: 18px;">
+                    <div class="fid-config-inner" style="margin-top: 18px; border-top: 1px solid #f1f5f9; padding-top: 18px;">
                         <form id="form-fidelidade-config" enctype="multipart/form-data">
                             <input type="hidden" name="acao" value="salvar_config">
                             <input type="hidden" name="instituicao_id" value="<?php echo $id_loja; ?>">
@@ -719,7 +1074,7 @@ include 'includes/_head.php';
                                 <div class="promo-body">
                                     <h4 class="promo-title"><?php echo htmlspecialchars($pr['titulo']); ?></h4>
                                     <?php if (!empty($pr['nome_produto'])): ?>
-                                        <div style="font-size: 0.8rem; color: #2563eb; font-weight: 600; margin-bottom: 6px;">
+                                        <div class="promo-prod-tag" style="font-size: 0.8rem; color: #2563eb; font-weight: 600; margin-bottom: 6px;">
                                             <i class="fas fa-box"></i> <?php echo htmlspecialchars($pr['nome_produto']); ?>
                                         </div>
                                     <?php endif; ?>
@@ -745,19 +1100,19 @@ include 'includes/_head.php';
                                         $polTxt = $polLabelMap[$polP] ?? $polP;
                                     ?>
                                     <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; font-size: 0.74rem;">
-                                        <span style="background: #f1f5f9; color: #334155; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
+                                        <span class="fid-regra-badge-neutral" style="background: #f1f5f9; color: #334155; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
                                             <?php echo htmlspecialchars($polTxt); ?>
                                         </span>
                                         <?php if (!empty($pr['limite_usos_cliente'])): ?>
-                                            <span style="background: #eff6ff; color: #1d4ed8; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
+                                            <span class="fid-regra-badge-ciclo" style="background: #eff6ff; color: #1d4ed8; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
                                                 Máx <?php echo (int)$pr['limite_usos_cliente']; ?>x/cli
                                             </span>
                                         <?php endif; ?>
-                                        <span style="background: #ecfdf5; color: #047857; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
+                                        <span class="fid-regra-badge-pol" style="background: #ecfdf5; color: #047857; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
                                             <?php echo (int)($pr['total_usos_reais'] ?? $pr['usos_globais_atuais'] ?? 0); ?><?php echo !empty($pr['limite_usos_global']) ? '/' . (int)$pr['limite_usos_global'] : ''; ?> uso(s)
                                         </span>
                                         <?php if (!isset($pr['aplicar_automatico_pdv']) || (int)$pr['aplicar_automatico_pdv'] === 1): ?>
-                                            <span style="background: #fef3c7; color: #92400e; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
+                                            <span class="fid-badge-trava-pts" style="background: #fef3c7; color: #92400e; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
                                                 ⚡ Auto no PDV
                                             </span>
                                         <?php endif; ?>
@@ -766,12 +1121,12 @@ include 'includes/_head.php';
                                             $prPtsMin = max(0, (int)($pr['pontos_minimos'] ?? 0));
                                         ?>
                                         <?php if (!empty($prTiers)): ?>
-                                            <span style="background: #f3e8ff; color: #6b21a8; border: 1px solid #d8b4fe; padding: 3px 8px; border-radius: 12px; font-weight: 700;">
+                                            <span class="fid-badge-trava-tier" style="background: #f3e8ff; color: #6b21a8; border: 1px solid #d8b4fe; padding: 3px 8px; border-radius: 12px; font-weight: 700;">
                                                 <i class="fas fa-crown"></i> Só <?php echo htmlspecialchars(implode(', ', $prTiers)); ?>
                                             </span>
                                         <?php endif; ?>
                                         <?php if ($prPtsMin > 0): ?>
-                                            <span style="background: #fef9c3; color: #854d0e; border: 1px solid #fde047; padding: 3px 8px; border-radius: 12px; font-weight: 700;">
+                                            <span class="fid-badge-trava-pts" style="background: #fef9c3; color: #854d0e; border: 1px solid #fde047; padding: 3px 8px; border-radius: 12px; font-weight: 700;">
                                                 <i class="fas fa-star"></i> Mín. <?php echo number_format($prPtsMin, 0, ',', '.'); ?> pts
                                             </span>
                                         <?php endif; ?>
@@ -797,7 +1152,7 @@ include 'includes/_head.php';
                             </div>
                         <?php endforeach; ?>
                     <?php else: ?>
-                        <div style="grid-column: 1 / -1; text-align: center; padding: 60px 20px; background: white; border-radius: 16px; border: 2px dashed #cbd5e1;">
+                        <div class="fid-empty-box" style="grid-column: 1 / -1; text-align: center; padding: 60px 20px; background: white; border-radius: 16px; border: 2px dashed #cbd5e1;">
                             <i class="fas fa-bullhorn" style="font-size: 3.5rem; color: #cbd5e1; margin-bottom: 15px;"></i>
                             <h3 style="color: #475569; margin-bottom: 8px;">Nenhuma promoção cadastrada ainda</h3>
                             <p style="color: #94a3b8; max-width: 480px; margin: 0 auto 20px;">
@@ -827,7 +1182,7 @@ include 'includes/_head.php';
                             Configure os prêmios que os pontos ou selos virtuais desbloqueiam no caixa.
                         </p>
 
-                        <div style="background: #f8fafc; border-radius: 12px; padding: 18px; border: 1px solid #e2e8f0; margin-bottom: 18px;">
+                        <div class="fid-cat-box" style="background: #f8fafc; border-radius: 12px; padding: 18px; border: 1px solid #e2e8f0; margin-bottom: 18px;">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                                 <strong style="font-size: 0.95rem; color: #1e293b;">
                                     <i class="fas fa-ticket-alt" style="color: #1abc9c;"></i> Desconto no Ciclo (Padrão)
@@ -839,7 +1194,7 @@ include 'includes/_head.php';
                             </div>
                         </div>
 
-                        <div style="background: #f8fafc; border-radius: 12px; padding: 18px; border: 1px solid #e2e8f0; margin-bottom: 18px;">
+                        <div class="fid-cat-box" style="background: #f8fafc; border-radius: 12px; padding: 18px; border: 1px solid #e2e8f0; margin-bottom: 18px;">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                                 <strong style="font-size: 0.95rem; color: #1e293b;">
                                     <i class="fas fa-coins" style="color: #f1c40f;"></i> Cashback na Carteira Virtual
@@ -866,17 +1221,17 @@ include 'includes/_head.php';
                             <tbody>
                                 <tr style="border-bottom: 1px solid #f1f5f9;">
                                     <td style="padding: 10px;"><strong>Banho Higiênico Completo</strong></td>
-                                    <td style="padding: 10px;"><span style="background: #fef08a; padding: 3px 8px; border-radius: 12px; font-weight: bold; color: #854d0e;">150 pts</span></td>
+                                    <td style="padding: 10px;"><span class="fid-cat-pts" style="background: #fef08a; padding: 3px 8px; border-radius: 12px; font-weight: bold; color: #854d0e;">150 pts</span></td>
                                     <td style="padding: 10px; color: #22c55e; font-weight: 600;">Disponível</td>
                                 </tr>
                                 <tr style="border-bottom: 1px solid #f1f5f9;">
                                     <td style="padding: 10px;"><strong>Petisco Sachê Premium</strong></td>
-                                    <td style="padding: 10px;"><span style="background: #fef08a; padding: 3px 8px; border-radius: 12px; font-weight: bold; color: #854d0e;">40 pts</span></td>
+                                    <td style="padding: 10px;"><span class="fid-cat-pts" style="background: #fef08a; padding: 3px 8px; border-radius: 12px; font-weight: bold; color: #854d0e;">40 pts</span></td>
                                     <td style="padding: 10px; color: #22c55e; font-weight: 600;">Disponível</td>
                                 </tr>
                                 <tr>
                                     <td style="padding: 10px;"><strong>Hidratação de Pelagem</strong></td>
-                                    <td style="padding: 10px;"><span style="background: #fef08a; padding: 3px 8px; border-radius: 12px; font-weight: bold; color: #854d0e;">90 pts</span></td>
+                                    <td style="padding: 10px;"><span class="fid-cat-pts" style="background: #fef08a; padding: 3px 8px; border-radius: 12px; font-weight: bold; color: #854d0e;">90 pts</span></td>
                                     <td style="padding: 10px; color: #22c55e; font-weight: 600;">Disponível</td>
                                 </tr>
                             </tbody>
@@ -896,7 +1251,7 @@ include 'includes/_head.php';
                         <div style="display: flex; flex-direction: column; gap: 15px;">
                             
                             <!-- BRONZE -->
-                            <div style="border-left: 5px solid #cd7f32; background: #fffaf0; padding: 16px; border-radius: 10px; border-top: 1px solid #fde68a; border-right: 1px solid #fde68a; border-bottom: 1px solid #fde68a;">
+                            <div class="fid-tier-bronze" style="border-left: 5px solid #cd7f32; background: #fffaf0; padding: 16px; border-radius: 10px; border-top: 1px solid #fde68a; border-right: 1px solid #fde68a; border-bottom: 1px solid #fde68a;">
                                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                                     <strong style="color: #78350f; font-size: 1rem;"><i class="fas fa-shield-alt"></i> Nível Bronze</strong>
                                     <span style="font-size: 0.8rem; font-weight: 700; color: #78350f;">Meta: R$ 0 a R$ 499</span>
@@ -907,7 +1262,7 @@ include 'includes/_head.php';
                             </div>
 
                             <!-- PRATA -->
-                            <div style="border-left: 5px solid #94a3b8; background: #f8fafc; padding: 16px; border-radius: 10px; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;">
+                            <div class="fid-tier-prata" style="border-left: 5px solid #94a3b8; background: #f8fafc; padding: 16px; border-radius: 10px; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;">
                                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                                     <strong style="color: #334155; font-size: 1rem;"><i class="fas fa-medal"></i> Nível Prata</strong>
                                     <span style="font-size: 0.8rem; font-weight: 700; color: #475569;">Meta: R$ 500 acumulados</span>
@@ -918,7 +1273,7 @@ include 'includes/_head.php';
                             </div>
 
                             <!-- OURO VIP -->
-                            <div style="border-left: 5px solid #f59e0b; background: #fefce8; padding: 16px; border-radius: 10px; border-top: 1px solid #fef08a; border-right: 1px solid #fef08a; border-bottom: 1px solid #fef08a;">
+                            <div class="fid-tier-ouro" style="border-left: 5px solid #f59e0b; background: #fefce8; padding: 16px; border-radius: 10px; border-top: 1px solid #fef08a; border-right: 1px solid #fef08a; border-bottom: 1px solid #fef08a;">
                                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                                     <strong style="color: #854d0e; font-size: 1rem;"><i class="fas fa-crown"></i> Nível Ouro VIP</strong>
                                     <span style="font-size: 0.8rem; font-weight: 700; color: #854d0e;">Meta: R$ 1.500 acumulados</span>
@@ -1113,7 +1468,7 @@ include 'includes/_head.php';
 <div class="modal-overlay" id="modal-construtor-regra" style="display: none; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.75); z-index: 9999; backdrop-filter: blur(4px);">
     <div class="modal-content" style="background: #ffffff; border-radius: 20px; width: 100%; max-width: 880px; max-height: 90vh; overflow-y: auto; padding: 28px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35); position: relative;">
         
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #f1f5f9; padding-bottom: 14px;">
+        <div class="fid-modal-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #f1f5f9; padding-bottom: 14px;">
             <div style="display: flex; align-items: center; gap: 12px;">
                 <div style="width: 44px; height: 44px; border-radius: 12px; background: #0d9488; color: white; display: flex; align-items: center; justify-content: center; font-size: 1.3rem;">
                     <i class="fas fa-magic"></i>
@@ -1250,7 +1605,7 @@ include 'includes/_head.php';
                     </div>
 
                     <!-- CONTROLES DE POLÍTICA DE REENTRADA, LIMITES & EMPILHAMENTO -->
-                    <div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 14px; margin-bottom: 14px;">
+                    <div class="fid-modal-box-5b" style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 14px; margin-bottom: 14px;">
                         <label style="font-weight: 700; color: #0f766e; display: block; margin-bottom: 8px; font-size: 0.88rem;">
                             <i class="fas fa-sync-alt"></i> 5B. Controle de Reentrada & Limites do Ciclo
                         </label>
@@ -1310,9 +1665,9 @@ include 'includes/_head.php';
                     </div>
 
                     <!-- 5C. TRAVA DE ACESSO POR NÍVEL VIP E PONTUAÇÃO MÍNIMA -->
-                    <div style="background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 12px; padding: 14px; margin-bottom: 14px;">
+                    <div class="fid-modal-box-5c" style="background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 12px; padding: 14px; margin-bottom: 14px;">
                         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
-                            <label style="font-weight: 700; color: #5b21b6; margin: 0; font-size: 0.88rem; display: flex; align-items: center; gap: 6px;">
+                            <label class="fid-box-5c-title" style="font-weight: 700; color: #5b21b6; margin: 0; font-size: 0.88rem; display: flex; align-items: center; gap: 6px;">
                                 <i class="fas fa-lock"></i> 5C. Trava de Acesso por Nível VIP &amp; Pontuação
                             </label>
                             <span id="regra-trava-resumo-badge" style="font-size: 0.72rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #ede9fe; color: #5b21b6;">
@@ -1330,7 +1685,7 @@ include 'includes/_head.php';
                                     if ($nomeTier === '') continue;
                                     $metaTier = (float)($tCfg['meta'] ?? 0);
                                 ?>
-                                    <label style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: #ffffff; border: 1.5px solid #c4b5fd; color: #1e293b; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                                    <label class="fid-tier-pill-opt" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: #ffffff; border: 1.5px solid #c4b5fd; color: #1e293b; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
                                         <input type="checkbox" name="tiers_permitidos[]" class="regra-tier-chk" value="<?php echo htmlspecialchars($nomeTier); ?>">
                                         <span><?php echo htmlspecialchars($nomeTier); ?></span>
                                         <small style="color: #64748b; font-weight: 600;">(≥ R$ <?php echo number_format($metaTier, 0, ',', '.'); ?>)</small>
@@ -1352,7 +1707,7 @@ include 'includes/_head.php';
                 </div>
 
                 <!-- COLUNA DIREITA: VISUAL DO CARTÃO & PREVIEW EM TEMPO REAL -->
-                <div style="background: #f8fafc; border-radius: 14px; padding: 18px; border: 1px solid #e2e8f0;">
+                <div class="fid-modal-col-preview" style="background: #f8fafc; border-radius: 14px; padding: 18px; border: 1px solid #e2e8f0;">
                     <h4 style="font-size: 0.95rem; font-weight: 700; color: #0f172a; margin-bottom: 12px; display: flex; align-items: center; gap: 6px;">
                         <i class="fas fa-palette" style="color: #9333ea;"></i> 6. Identidade Visual do Cartão
                     </h4>
@@ -1398,7 +1753,7 @@ include 'includes/_head.php';
                         </div>
                         <input type="hidden" name="remover_imagem_fundo" id="regra-remover-imagem-fundo" value="0">
                         <input type="hidden" id="regra-imagem-fundo-atual" value="">
-                        <label for="regra-imagem-fundo" style="width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #ffffff; border: 1.5px dashed #94a3b8; border-radius: 8px; cursor: pointer; transition: border-color 0.2s;">
+                        <label for="regra-imagem-fundo" class="fid-upload-dropzone" style="width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #ffffff; border: 1.5px dashed #94a3b8; border-radius: 8px; cursor: pointer; transition: border-color 0.2s;">
                             <div id="regra-img-thumb-box" style="width: 40px; height: 28px; border-radius: 6px; background: #e2e8f0; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; color: #64748b; font-size: 0.85rem;">
                                 <i class="fas fa-image"></i>
                             </div>
@@ -1461,7 +1816,7 @@ include 'includes/_head.php';
 
             </div>
 
-            <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 18px;">
+            <div class="fid-modal-footer" style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 18px;">
                 <button type="button" class="btn btn-secondary" onclick="fecharModalConstrutor()" style="padding: 10px 18px; border-radius: 8px; font-weight: 600;">
                     Cancelar
                 </button>
@@ -1477,7 +1832,7 @@ include 'includes/_head.php';
 <div class="modal-overlay" id="promo-modal" style="display: none; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 9999;">
     <div class="modal-content" style="background: white; border-radius: 16px; width: 100%; max-width: 580px; padding: 26px; box-shadow: 0 20px 40px rgba(0,0,0,0.3); max-height: 90vh; overflow-y: auto;">
         
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #f1f5f9; padding-bottom: 12px;">
+        <div class="fid-modal-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #f1f5f9; padding-bottom: 12px;">
             <h3 style="margin: 0; color: #1e293b; display: flex; align-items: center; gap: 8px;">
                 <i class="fas fa-tags" style="color: #e11d48;"></i> Nova Promoção com Temporizador
             </h3>
@@ -1519,7 +1874,7 @@ include 'includes/_head.php';
             </div>
 
             <!-- CONTROLE DE REENTRADA E LIMITES NA PROMOÇÃO RELÂMPAGO -->
-            <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; padding: 12px; margin-bottom: 14px;">
+            <div class="fid-modal-box-promo-pol" style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; padding: 12px; margin-bottom: 14px;">
                 <label style="font-weight: 700; color: #be123c; display: block; margin-bottom: 6px; font-size: 0.86rem;">
                     <i class="fas fa-redo"></i> Regra de Recompra na Promoção (Inicia outra vez?)
                 </label>
@@ -1553,8 +1908,8 @@ include 'includes/_head.php';
             </div>
 
             <!-- TRAVA DE ACESSO POR NÍVEL VIP E PONTUAÇÃO NA PROMOÇÃO RELÂMPAGO -->
-            <div style="background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 10px; padding: 12px; margin-bottom: 14px;">
-                <label style="font-weight: 700; color: #5b21b6; display: block; margin-bottom: 6px; font-size: 0.85rem;">
+            <div class="fid-modal-box-5c" style="background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 10px; padding: 12px; margin-bottom: 14px;">
+                <label class="fid-box-5c-title" style="font-weight: 700; color: #5b21b6; display: block; margin-bottom: 6px; font-size: 0.85rem;">
                     <i class="fas fa-lock"></i> Trava de Acesso por Nível VIP &amp; Pontuação Mínima
                 </label>
                 <div style="margin-bottom: 8px;">
@@ -1566,7 +1921,7 @@ include 'includes/_head.php';
                             $nomeTierP = trim((string)($tCfgP['nome'] ?? ''));
                             if ($nomeTierP === '') continue;
                         ?>
-                            <label style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; background: #ffffff; border: 1.5px solid #c4b5fd; color: #1e293b; font-size: 0.77rem; font-weight: 700; cursor: pointer;">
+                            <label class="fid-tier-pill-opt" style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; background: #ffffff; border: 1.5px solid #c4b5fd; color: #1e293b; font-size: 0.77rem; font-weight: 700; cursor: pointer;">
                                 <input type="checkbox" name="tiers_permitidos[]" class="promo-tier-chk" value="<?php echo htmlspecialchars($nomeTierP); ?>">
                                 <span><?php echo htmlspecialchars($nomeTierP); ?></span>
                             </label>
@@ -2588,7 +2943,7 @@ function carregarRegrasModulares() {
 
         if (regrasModularesCarregadas.length === 0) {
             gridRegrasHub.innerHTML = `
-                <div style="grid-column: 1 / -1; text-align: center; padding: 50px 20px; background: #ffffff; border-radius: 16px; border: 2px dashed #cbd5e1;">
+                <div class="fid-empty-box" style="grid-column: 1 / -1; text-align: center; padding: 50px 20px; background: #ffffff; border-radius: 16px; border: 2px dashed #cbd5e1;">
                     <i class="fas fa-layer-group" style="font-size: 3rem; color: #94a3b8; margin-bottom: 15px;"></i>
                     <h3 style="color: #334155; margin-bottom: 6px;">Nenhuma regra personalizada ativa no momento</h3>
                     <p style="color: #64748b; max-width: 460px; margin: 0 auto 20px; font-size: 0.9rem;">
@@ -2641,21 +2996,21 @@ function carregarRegrasModulares() {
             }
             const rPtsMin = parseInt(r.pontos_minimos || 0, 10) || 0;
             const badgeTravaTier = rTiersArr.length > 0
-                ? `<span style="background:#f3e8ff; color:#6b21a8; border:1px solid #d8b4fe; padding:3px 8px; border-radius:12px; font-weight:700;"><i class="fas fa-crown"></i> Só ${crmEscapeHtml(rTiersArr.join(', '))}</span>`
+                ? `<span class="fid-badge-trava-tier" style="background:#f3e8ff; color:#6b21a8; border:1px solid #d8b4fe; padding:3px 8px; border-radius:12px; font-weight:700;"><i class="fas fa-crown"></i> Só ${crmEscapeHtml(rTiersArr.join(', '))}</span>`
                 : '';
             const badgeTravaPts = rPtsMin > 0
-                ? `<span style="background:#fef9c3; color:#854d0e; border:1px solid #fde047; padding:3px 8px; border-radius:12px; font-weight:700;"><i class="fas fa-star"></i> Mín. ${rPtsMin.toLocaleString('pt-BR')} pts</span>`
+                ? `<span class="fid-badge-trava-pts" style="background:#fef9c3; color:#854d0e; border:1px solid #fde047; padding:3px 8px; border-radius:12px; font-weight:700;"><i class="fas fa-star"></i> Mín. ${rPtsMin.toLocaleString('pt-BR')} pts</span>`
                 : '';
 
             html += `
-                <div class="widget-card" style="background: #ffffff; border-radius: 16px; border: 1px solid ${ativa ? "#cbd5e1" : "#e2e8f0"}; opacity: ${ativa ? "1" : "0.75"}; box-shadow: 0 4px 16px rgba(0,0,0,0.04); display: flex; flex-direction: column;">
+                <div class="widget-card fid-regra-card" style="background: #ffffff; border-radius: 16px; border: 1px solid ${ativa ? "#cbd5e1" : "#e2e8f0"}; opacity: ${ativa ? "1" : "0.75"}; box-shadow: 0 4px 16px rgba(0,0,0,0.04); display: flex; flex-direction: column;">
                     
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-                        <span style="background: #f1f5f9; color: #475569; font-weight: 700; font-size: 0.75rem; padding: 4px 10px; border-radius: 20px;">
+                        <span class="fid-regra-mec-pill" style="background: #f1f5f9; color: #475569; font-weight: 700; font-size: 0.75rem; padding: 4px 10px; border-radius: 20px;">
                             ${mecDesc} &bull; P${r.prioridade || 10}
                         </span>
                         
-                        <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; color: ${ativa ? "#059669" : "#94a3b8"};">
+                        <label class="fid-regra-status ${ativa ? "is-ativa" : ""}" style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; color: ${ativa ? "#059669" : "#94a3b8"};">
                             <input type="checkbox" ${ativa ? "checked" : ""} onchange="alternarStatusRegra(${r.id})" style="width: 18px; height: 18px; cursor: pointer;">
                             ${ativa ? "Ativo" : "Pausado"}
                         </label>
@@ -2675,35 +3030,35 @@ function carregarRegrasModulares() {
 
                     <!-- Badges de Reentrada & Empilhamento -->
                     <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; font-size: 0.74rem;">
-                        <span style="background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
+                        <span class="fid-regra-badge-pol" style="background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
                             ${polBadge}
                         </span>
-                        <span style="background: #f8fafc; color: #475569; border: 1px solid #cbd5e1; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
+                        <span class="fid-regra-badge-neutral" style="background: #f8fafc; color: #475569; border: 1px solid #cbd5e1; padding: 3px 8px; border-radius: 12px; font-weight: 600;">
                             ${exclusivBadge}
                         </span>
-                        ${r.limite_ciclos_cliente ? `<span style="background:#eff6ff; color:#1d4ed8; padding:3px 8px; border-radius:12px; font-weight:600;">Máx ${r.limite_ciclos_cliente} ciclo(s)/cli</span>` : ''}
+                        ${r.limite_ciclos_cliente ? `<span class="fid-regra-badge-ciclo" style="background:#eff6ff; color:#1d4ed8; padding:3px 8px; border-radius:12px; font-weight:600;">Máx ${r.limite_ciclos_cliente} ciclo(s)/cli</span>` : ''}
                         ${badgeTravaTier}
                         ${badgeTravaPts}
                     </div>
 
                     <!-- Dados e KPIs -->
-                    <div style="font-size: 0.85rem; color: #64748b; line-height: 1.5; margin-bottom: 14px; flex: 1;">
+                    <div class="fid-regra-meta" style="font-size: 0.85rem; color: #64748b; line-height: 1.5; margin-bottom: 14px; flex: 1;">
                         <div><strong>Alvo:</strong> ${r.categoria_alvo === "todos" ? "Todos os itens" : (r.categoria_alvo === "servicos" ? "Serviços" : (r.categoria_alvo === "produtos" ? "Produtos" : (r.item_alvo_nome || "Item específico")))}</div>
-                        <div style="display: flex; justify-content: space-between; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e2e8f0; font-size: 0.8rem;">
+                        <div class="fid-regra-divider" style="display: flex; justify-content: space-between; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e2e8f0; font-size: 0.8rem;">
                             <span>👥 <strong>${r.total_participantes || 0}</strong> clientes</span>
                             <span>🏆 <strong>${r.total_ciclos || 0}</strong> ciclos &bull; 🌐 ${r.usos_globais_atuais || 0}${r.limite_usos_global ? '/' + r.limite_usos_global : ''}</span>
                         </div>
                     </div>
 
                     <!-- Ações -->
-                    <div style="display: flex; gap: 8px; border-top: 1px solid #f1f5f9; padding-top: 12px;">
+                    <div class="fid-regra-actions" style="display: flex; gap: 8px; border-top: 1px solid #f1f5f9; padding-top: 12px;">
                         <button type="button" class="btn btn-sm btn-secondary" onclick="editarRegraPorId(${r.id})" style="flex: 1; border-radius: 6px; font-weight: 600; font-size: 0.82rem;">
                             <i class="fas fa-edit"></i> Editar
                         </button>
-                        <a href="cartao_cliente.php?loja_id=<?php echo $id_loja; ?>&regra_id=${r.id}" target="_blank" class="btn btn-sm" style="background:#e0f2fe;color:#0369a1;border-radius:6px;font-weight:600;font-size:0.82rem;text-decoration:none;display:inline-flex;align-items:center;padding:6px 10px;">
+                        <a href="cartao_cliente.php?loja_id=<?php echo $id_loja; ?>&regra_id=${r.id}" target="_blank" class="btn btn-sm fid-btn-cartao" style="background:#e0f2fe;color:#0369a1;border-radius:6px;font-weight:600;font-size:0.82rem;text-decoration:none;display:inline-flex;align-items:center;padding:6px 10px;">
                             <i class="fas fa-mobile-alt"></i> Cartão
                         </a>
-                        <button type="button" class="btn btn-sm" onclick="excluirRegra(${r.id})" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:6px 10px;cursor:pointer;">
+                        <button type="button" class="btn btn-sm fid-btn-excluir" onclick="excluirRegra(${r.id})" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:6px 10px;cursor:pointer;">
                             <i class="fas fa-trash-alt"></i>
                         </button>
                     </div>
