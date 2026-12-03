@@ -1149,20 +1149,307 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
     }
 }
 
-if (!function_exists('crmCalcularTierCliente')) {
-    function crmCalcularTierCliente(float $totalGastoHistorico, array $cfg): string {
-        $tiers = json_decode($cfg['tiers_config'] ?? '[]', true);
-        if (!is_array($tiers) || empty($tiers)) {
-            $tiers = [
-                ['nome' => 'Bronze', 'meta' => 0],
-                ['nome' => 'Prata', 'meta' => 500],
-                ['nome' => 'Ouro VIP', 'meta' => 1500],
+if (!function_exists('crmObterTiersPadrao')) {
+    /**
+     * Catálogo padrão com 10 níveis (Tiers) progressivos baseados em pontuação,
+     * com cor, ícone, multiplicador e flag de ativação personalizáveis.
+     */
+    function crmObterTiersPadrao(): array {
+        return [
+            [
+                'slug'           => 'bronze',
+                'nome'           => 'Bronze',
+                'pontos_minimos' => 0,
+                'meta'           => 0,
+                'ativo'          => 1,
+                'cor'            => '#cd7f32',
+                'icone'          => 'fas fa-shield-alt',
+                'multiplicador'  => 1.0,
+                'beneficio'      => '1.0x pontos em todas as compras + Cartão de Selos fidelidade.',
+            ],
+            [
+                'slug'           => 'cobre',
+                'nome'           => 'Cobre',
+                'pontos_minimos' => 250,
+                'meta'           => 250,
+                'ativo'          => 0,
+                'cor'            => '#c26d2d',
+                'icone'          => 'fas fa-award',
+                'multiplicador'  => 1.1,
+                'beneficio'      => '1.1x pontos + Lembrete prioritário de reposição nutricional.',
+            ],
+            [
+                'slug'           => 'prata',
+                'nome'           => 'Prata',
+                'pontos_minimos' => 600,
+                'meta'           => 600,
+                'ativo'          => 1,
+                'cor'            => '#94a3b8',
+                'icone'          => 'fas fa-medal',
+                'multiplicador'  => 1.25,
+                'beneficio'      => '1.25x multiplicador de pontos + 5% de desconto extra no mês de aniversário do pet.',
+            ],
+            [
+                'slug'           => 'ouro_vip',
+                'nome'           => 'Ouro VIP',
+                'pontos_minimos' => 1800,
+                'meta'           => 1800,
+                'ativo'          => 1,
+                'cor'            => '#f59e0b',
+                'icone'          => 'fas fa-crown',
+                'multiplicador'  => 1.5,
+                'beneficio'      => '1.5x pontos + Brinde surpresa a cada banho + Fila prioritária no atendimento.',
+            ],
+            [
+                'slug'           => 'platina',
+                'nome'           => 'Platina',
+                'pontos_minimos' => 3500,
+                'meta'           => 3500,
+                'ativo'          => 0,
+                'cor'            => '#38bdf8',
+                'icone'          => 'fas fa-gem',
+                'multiplicador'  => 1.75,
+                'beneficio'      => '1.75x pontos + Hidratação cortesia bimestral + Entrega expressa gratuita.',
+            ],
+            [
+                'slug'           => 'esmeralda',
+                'nome'           => 'Esmeralda',
+                'pontos_minimos' => 5500,
+                'meta'           => 5500,
+                'ativo'          => 0,
+                'cor'            => '#10b981',
+                'icone'          => 'fas fa-leaf',
+                'multiplicador'  => 2.0,
+                'beneficio'      => '2.0x pontos + Check-up preventivo anual com desconto exclusivo.',
+            ],
+            [
+                'slug'           => 'safira',
+                'nome'           => 'Safira',
+                'pontos_minimos' => 8000,
+                'meta'           => 8000,
+                'ativo'          => 0,
+                'cor'            => '#3b82f6',
+                'icone'          => 'fas fa-star',
+                'multiplicador'  => 2.25,
+                'beneficio'      => '2.25x pontos + Acesso antecipado a promoções relâmpago e lotes especiais.',
+            ],
+            [
+                'slug'           => 'rubi',
+                'nome'           => 'Rubi',
+                'pontos_minimos' => 12000,
+                'meta'           => 12000,
+                'ativo'          => 0,
+                'cor'            => '#e11d48',
+                'icone'          => 'fas fa-fire',
+                'multiplicador'  => 2.5,
+                'beneficio'      => '2.5x pontos + Atendimento concierge via WhatsApp + 10% OFF em estética.',
+            ],
+            [
+                'slug'           => 'diamante',
+                'nome'           => 'Diamante',
+                'pontos_minimos' => 18000,
+                'meta'           => 18000,
+                'ativo'          => 0,
+                'cor'            => '#a855f7',
+                'icone'          => 'fas fa-chess-queen',
+                'multiplicador'  => 3.0,
+                'beneficio'      => '3.0x pontos + Banho VIP mensal bonificado + Consulta de retorno cortesia.',
+            ],
+            [
+                'slug'           => 'black_elite',
+                'nome'           => 'Black Elite',
+                'pontos_minimos' => 30000,
+                'meta'           => 30000,
+                'ativo'          => 0,
+                'cor'            => '#eab308',
+                'icone'          => 'fas fa-trophy',
+                'multiplicador'  => 3.5,
+                'beneficio'      => '3.5x pontos + Clube All-Inclusive VIP + Prioridade máxima clínica e pet shop.',
+            ],
+        ];
+    }
+
+    function crmSlugTier(string $nome): string {
+        $s = mb_strtolower(trim($nome), 'UTF-8');
+        $map = [
+            'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a',
+            'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+            'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ï' => 'i',
+            'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
+            'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u',
+            'ç' => 'c', 'ñ' => 'n',
+        ];
+        $s = strtr($s, $map);
+        $s = preg_replace('/[^a-z0-9]+/', '_', $s);
+        return trim((string)$s, '_') ?: 'tier';
+    }
+
+    /**
+     * Normaliza a lista de tiers salva em fidelidade_config.tiers_config.
+     * Mantém compatibilidade com configurações antigas (3 níveis sem campo `ativo`),
+     * completando automaticamente com o catálogo de 10 níveis quando legado.
+     */
+    function crmNormalizarTiersConfig($raw, bool $completarComPadroes = true): array {
+        $padroes = crmObterTiersPadrao();
+        $padroesPorSlug = [];
+        foreach ($padroes as $p) {
+            $padroesPorSlug[$p['slug']] = $p;
+        }
+
+        if (is_string($raw)) {
+            $dec = json_decode($raw, true);
+            $lista = is_array($dec) ? $dec : [];
+        } elseif (is_array($raw)) {
+            $lista = $raw;
+        } else {
+            $lista = [];
+        }
+
+        if (empty($lista)) {
+            return $padroes;
+        }
+
+        $temCampoAtivoExplicito = false;
+        foreach ($lista as $itemCheck) {
+            if (is_array($itemCheck) && array_key_exists('ativo', $itemCheck)) {
+                $temCampoAtivoExplicito = true;
+                break;
+            }
+        }
+
+        $normalizados = [];
+        $slugsUsados = [];
+        foreach ($lista as $idx => $t) {
+            if (!is_array($t)) {
+                continue;
+            }
+            $nome = trim((string)($t['nome'] ?? ''));
+            if ($nome === '') {
+                continue;
+            }
+            $slugBase = trim((string)($t['slug'] ?? ''));
+            $slug = $slugBase !== '' ? crmSlugTier($slugBase) : crmSlugTier($nome);
+            if (isset($slugsUsados[$slug])) {
+                $slug .= '_' . ($idx + 1);
+            }
+            $slugsUsados[$slug] = true;
+
+            $def = $padroesPorSlug[$slug] ?? null;
+            if (!$def) {
+                $slugNome = crmSlugTier($nome);
+                $def = $padroesPorSlug[$slugNome] ?? null;
+            }
+
+            $ptsRaw = array_key_exists('pontos_minimos', $t) ? $t['pontos_minimos'] : ($t['meta'] ?? ($def['pontos_minimos'] ?? 0));
+            $pontosMin = max(0, (int)round((float)$ptsRaw));
+            $ativo = array_key_exists('ativo', $t) ? (!empty($t['ativo']) ? 1 : 0) : 1;
+
+            $cor = trim((string)($t['cor'] ?? ($def['cor'] ?? '#0d9488')));
+            if (!preg_match('/^#[0-9a-fA-F]{6}$/', $cor)) {
+                $cor = $def['cor'] ?? '#0d9488';
+            }
+
+            $icone = trim((string)($t['icone'] ?? ($def['icone'] ?? 'fas fa-star')));
+            if (!preg_match('/^fa[srb]?\s+fa-[a-z0-9-]+$/i', $icone)) {
+                $icone = $def['icone'] ?? 'fas fa-star';
+            }
+
+            $multRaw = array_key_exists('multiplicador', $t) ? (float)$t['multiplicador'] : (float)($def['multiplicador'] ?? 1.0);
+            $mult = max(0.5, min(20.0, round($multRaw, 2)));
+
+            $beneficio = trim((string)($t['beneficio'] ?? ($def['beneficio'] ?? '')));
+
+            $normalizados[] = [
+                'slug'           => $slug,
+                'nome'           => mb_substr($nome, 0, 50, 'UTF-8'),
+                'pontos_minimos' => $pontosMin,
+                'meta'           => $pontosMin,
+                'ativo'          => $ativo,
+                'cor'            => $cor,
+                'icone'          => $icone,
+                'multiplicador'  => $mult,
+                'beneficio'      => mb_substr($beneficio, 0, 260, 'UTF-8'),
             ];
         }
-        $tierAtual = 'Bronze';
-        usort($tiers, fn($a, $b) => ((float)($a['meta'] ?? 0)) <=> ((float)($b['meta'] ?? 0)));
-        foreach ($tiers as $t) {
-            if ($totalGastoHistorico >= (float)($t['meta'] ?? 0) && !empty($t['nome'])) {
+
+        // Se for configuração legada (sem campo `ativo` e com menos de 10 níveis), completa até 10 mantendo extras inativos
+        if ($completarComPadroes && !$temCampoAtivoExplicito && count($normalizados) < count($padroes)) {
+            foreach ($padroes as $p) {
+                if (!isset($slugsUsados[$p['slug']])) {
+                    $pCopia = $p;
+                    $pCopia['ativo'] = 0;
+                    $normalizados[] = $pCopia;
+                    $slugsUsados[$p['slug']] = true;
+                }
+            }
+        }
+
+        if (empty($normalizados)) {
+            return $padroes;
+        }
+
+        usort($normalizados, function ($a, $b) {
+            $cmp = ((int)$a['pontos_minimos']) <=> ((int)$b['pontos_minimos']);
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+            return strcmp((string)$a['nome'], (string)$b['nome']);
+        });
+
+        return array_values($normalizados);
+    }
+
+    function crmObterTiersConfigurados(array $cfg, bool $apenasAtivos = false): array {
+        $todos = crmNormalizarTiersConfig($cfg['tiers_config'] ?? null, true);
+        if (!$apenasAtivos) {
+            return $todos;
+        }
+        $ativos = array_values(array_filter($todos, fn($t) => !empty($t['ativo'])));
+        if (empty($ativos)) {
+            return [crmObterTiersPadrao()[0]];
+        }
+        return $ativos;
+    }
+
+    /**
+     * Recalcula em lote o tier_atual de todos os clientes da unidade conforme sua pontuação atual
+     * e apenas os tiers ativos configurados pelo gestor.
+     */
+    function crmRecalcularTiersClientes(PDO $pdo, int $idLojaFid, array $tiersAtivos): int {
+        $ativos = array_values(array_filter($tiersAtivos, fn($t) => !empty($t['ativo']) && !empty($t['nome'])));
+        if (empty($ativos) || $idLojaFid <= 0) {
+            return 0;
+        }
+        usort($ativos, fn($a, $b) => ((int)$b['pontos_minimos']) <=> ((int)$a['pontos_minimos']));
+        $tierBase = (string)$ativos[count($ativos) - 1]['nome'];
+
+        $whenParts = [];
+        $params = [];
+        foreach ($ativos as $t) {
+            $whenParts[] = "WHEN COALESCE(pontos_acumulados, 0) >= ? THEN ?";
+            $params[] = (int)$t['pontos_minimos'];
+            $params[] = (string)$t['nome'];
+        }
+        $params[] = $tierBase;
+        $params[] = $idLojaFid;
+
+        $sql = "UPDATE cliente_fidelidade
+                SET tier_atual = CASE " . implode(' ', $whenParts) . " ELSE ? END
+                WHERE instituicao_id = ?";
+        $st = $pdo->prepare($sql);
+        $st->execute($params);
+        return (int)$st->rowCount();
+    }
+}
+
+if (!function_exists('crmCalcularTierCliente')) {
+    function crmCalcularTierCliente(float $totalGastoHistorico, array $cfg, ?int $pontosAcumulados = null): string {
+        $tiersAtivos = crmObterTiersConfigurados($cfg, true);
+        $valorBase = ($pontosAcumulados !== null) ? (float)$pontosAcumulados : $totalGastoHistorico;
+        $tierAtual = (string)($tiersAtivos[0]['nome'] ?? 'Bronze');
+        foreach ($tiersAtivos as $t) {
+            $ptsMin = (float)($t['pontos_minimos'] ?? $t['meta'] ?? 0);
+            if ($valorBase >= $ptsMin && !empty($t['nome'])) {
                 $tierAtual = (string)$t['nome'];
             }
         }
@@ -1281,7 +1568,7 @@ if (!function_exists('crmExecutarBeneficiosVenda')) {
         $novoGasto = round($gastoAntes + $valorPagoLiquido, 2);
         $novosPontos = $pontosAntes + $pontosGerados;
         $novoSaldoCashback = max(0.0, round($saldoAntes - $cashbackUtilizado + $cashbackGerado, 2));
-        $novoTier = crmCalcularTierCliente($novoGasto, $cfg);
+        $novoTier = crmCalcularTierCliente($novoGasto, $cfg, $novosPontos);
 
         $pdo->prepare("UPDATE cliente_fidelidade
                        SET selos_atuais = ?, ciclos_completados = ?, pontos_acumulados = ?, saldo_cashback = ?, tier_atual = ?, total_gasto_historico = ?, ultimo_acesso = ?
@@ -1723,19 +2010,25 @@ if (!function_exists('crmObterConfigPontuacaoAtividades')) {
         }
 
         $agoraSql = date('Y-m-d H:i:s');
-        $stCf = $pdo->prepare("SELECT id, pontos_acumulados FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ? LIMIT 1");
+        $stCfgTier = $pdo->prepare("SELECT * FROM fidelidade_config WHERE instituicao_id = ? LIMIT 1");
+        $stCfgTier->execute([$idLojaFid]);
+        $cfgTierRow = $stCfgTier->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $stCf = $pdo->prepare("SELECT id, pontos_acumulados, total_gasto_historico FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ? LIMIT 1");
         $stCf->execute([$idLojaFid, $clienteId]);
         $cf = $stCf->fetch(PDO::FETCH_ASSOC);
 
         if ($cf) {
             $novosPontos = (int)$cf['pontos_acumulados'] + $pontos;
-            $pdo->prepare("UPDATE cliente_fidelidade SET pontos_acumulados = ?, ultimo_acesso = ? WHERE id = ?")
-                ->execute([$novosPontos, $agoraSql, $cf['id']]);
+            $novoTierAtiv = crmCalcularTierCliente((float)$cf['total_gasto_historico'], $cfgTierRow, $novosPontos);
+            $pdo->prepare("UPDATE cliente_fidelidade SET pontos_acumulados = ?, tier_atual = ?, ultimo_acesso = ? WHERE id = ?")
+                ->execute([$novosPontos, $novoTierAtiv, $agoraSql, $cf['id']]);
         } else {
             $novosPontos = $pontos;
+            $novoTierAtiv = crmCalcularTierCliente(0.0, $cfgTierRow, $novosPontos);
             $pdo->prepare("INSERT INTO cliente_fidelidade (instituicao_id, cliente_id, selos_atuais, ciclos_completados, pontos_acumulados, saldo_cashback, tier_atual, total_gasto_historico, ultimo_acesso)
-                           VALUES (?, ?, 0, 0, ?, 0.00, 'Bronze', 0.00, ?)")
-                ->execute([$idLojaFid, $clienteId, $novosPontos, $agoraSql]);
+                           VALUES (?, ?, 0, 0, ?, 0.00, ?, 0.00, ?)")
+                ->execute([$idLojaFid, $clienteId, $novosPontos, $novoTierAtiv, $agoraSql]);
         }
 
         if ($vendaId && $vendaId > 0) {
@@ -1965,21 +2258,26 @@ if (!function_exists('crmObterConfigPontuacaoAtividades')) {
         $ptsDescontoCfg = max(0, (int)($cfgAtiv['pts_desconto_nao_respondeu'] ?? 15));
         $agoraSql = date('Y-m-d H:i:s');
 
-        $stCf = $pdo->prepare("SELECT id, pontos_acumulados, tier_atual FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ? LIMIT 1");
+        $stCf = $pdo->prepare("SELECT id, pontos_acumulados, tier_atual, total_gasto_historico FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ? LIMIT 1");
         $stCf->execute([$idLojaFid, $clienteId]);
         $cf = $stCf->fetch(PDO::FETCH_ASSOC);
+
+        $stCfgNr = $pdo->prepare("SELECT * FROM fidelidade_config WHERE instituicao_id = ? LIMIT 1");
+        $stCfgNr->execute([$idLojaFid]);
+        $cfgNrRow = $stCfgNr->fetch(PDO::FETCH_ASSOC) ?: [];
 
         $pontosAntes = $cf ? (int)$cf['pontos_acumulados'] : 0;
         $pontosDescontados = min($pontosAntes, $ptsDescontoCfg);
         $novosPontos = max(0, $pontosAntes - $ptsDescontoCfg);
+        $novoTierNr = crmCalcularTierCliente((float)($cf['total_gasto_historico'] ?? 0), $cfgNrRow, $novosPontos);
 
         if ($cf) {
-            $pdo->prepare("UPDATE cliente_fidelidade SET pontos_acumulados = ?, ultimo_acesso = ? WHERE id = ?")
-                ->execute([$novosPontos, $agoraSql, $cf['id']]);
+            $pdo->prepare("UPDATE cliente_fidelidade SET pontos_acumulados = ?, tier_atual = ?, ultimo_acesso = ? WHERE id = ?")
+                ->execute([$novosPontos, $novoTierNr, $agoraSql, $cf['id']]);
         } else {
             $pdo->prepare("INSERT INTO cliente_fidelidade (instituicao_id, cliente_id, selos_atuais, ciclos_completados, pontos_acumulados, saldo_cashback, tier_atual, total_gasto_historico, ultimo_acesso)
-                           VALUES (?, ?, 0, 0, 0, 0.00, 'Bronze', 0.00, ?)")
-                ->execute([$idLojaFid, $clienteId, $agoraSql]);
+                           VALUES (?, ?, 0, 0, 0, 0.00, ?, 0.00, ?)")
+                ->execute([$idLojaFid, $clienteId, $novoTierNr, $agoraSql]);
         }
 
         $tentativasDepois = 0;

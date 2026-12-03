@@ -971,6 +971,59 @@ try {
         exit;
     }
 
+    if ($acao === 'salvar_tiers_config') {
+        $params = !empty($inputData) ? $inputData : $_POST;
+        $tiersRaw = $params['tiers'] ?? null;
+        if (is_string($tiersRaw)) {
+            $tiersRaw = json_decode($tiersRaw, true);
+        }
+        if (!is_array($tiersRaw) || empty($tiersRaw)) {
+            echo json_encode(['success' => false, 'message' => 'Envie pelo menos 1 nível (tier) válido para salvar.']);
+            exit;
+        }
+
+        $tiersNorm = crmNormalizarTiersConfig($tiersRaw, false);
+        $tiersAtivos = array_values(array_filter($tiersNorm, fn($t) => !empty($t['ativo'])));
+        if (empty($tiersAtivos)) {
+            echo json_encode(['success' => false, 'message' => 'Mantenha pelo menos 1 nível (tier) ativo para os clientes.']);
+            exit;
+        }
+
+        $tiersJson = json_encode($tiersNorm, JSON_UNESCAPED_UNICODE);
+        $stExisteT = $pdo->prepare("SELECT id FROM fidelidade_config WHERE instituicao_id = ? LIMIT 1");
+        $stExisteT->execute([$id_loja_fid]);
+        if ($stExisteT->fetchColumn()) {
+            $pdo->prepare("UPDATE fidelidade_config SET tiers_config = ? WHERE instituicao_id = ?")
+                ->execute([$tiersJson, $id_loja_fid]);
+        } else {
+            $pdo->prepare("INSERT INTO fidelidade_config (instituicao_id, tiers_config) VALUES (?, ?)")
+                ->execute([$id_loja_fid, $tiersJson]);
+        }
+
+        $recalcular = !isset($params['recalcular_clientes']) || !empty($params['recalcular_clientes']);
+        $qtdRecalculados = 0;
+        if ($recalcular) {
+            $qtdRecalculados = crmRecalcularTiersClientes($pdo, (int)$id_loja_fid, $tiersAtivos);
+        }
+
+        $totalAtivos = count($tiersAtivos);
+        $totalTiers = count($tiersNorm);
+        $msgRecalc = $recalcular
+            ? ($qtdRecalculados > 0
+                ? " {$qtdRecalculados} cliente(s) tiveram o nível atualizado conforme a pontuação."
+                : " Base de clientes já está sincronizada com as novas faixas.")
+            : '';
+
+        echo json_encode([
+            'success'               => true,
+            'tiers'                 => $tiersNorm,
+            'tiers_ativos'          => $tiersAtivos,
+            'clientes_recalculados' => $qtdRecalculados,
+            'message'               => "Níveis salvos com sucesso! ({$totalAtivos} ativo(s) de {$totalTiers} configurados).{$msgRecalc}",
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     echo json_encode(['success' => false, 'message' => 'Ação não reconhecida.']);
 
 } catch (Exception $e) {

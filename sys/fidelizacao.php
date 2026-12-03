@@ -53,14 +53,9 @@ if (!$cfg) {
 }
 
 $aceleradores = json_decode($cfg['regras_aceleradores'] ?? '{}', true) ?: [];
-$tiers = json_decode($cfg['tiers_config'] ?? '[]', true) ?: [];
-if (empty($tiers)) {
-    $tiers = [
-        ['nome' => 'Bronze', 'meta' => 0, 'beneficio' => 'Nível inicial'],
-        ['nome' => 'Prata', 'meta' => 500, 'beneficio' => 'Benefícios intermediários'],
-        ['nome' => 'Ouro VIP', 'meta' => 1500, 'beneficio' => 'Benefícios VIP'],
-    ];
-}
+$tiersTodos = crmObterTiersConfigurados($cfg, false);
+$tiers = crmObterTiersConfigurados($cfg, true);
+$tiersPadraoCatalogo = crmObterTiersPadrao();
 
 // 2. Busca Promoções Ativas e Históricas + contagem de usos
 $stPromos = $pdo->prepare("SELECT p.*, prod.nome_produto, prod.codigo_barras,
@@ -856,6 +851,213 @@ include 'includes/_head.php';
         background: #091122 !important;
         color: #34d399 !important;
     }
+
+    /* ── EDITOR INTERATIVO DE 10+ TIERS POR PONTUAÇÃO ── */
+    .fid-tiers-toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+    .fid-tiers-counter-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 800;
+        background: rgba(16, 185, 129, 0.14);
+        color: #047857;
+        border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    html.dark-theme .fid-tiers-counter-pill {
+        background: rgba(16, 185, 129, 0.18);
+        color: #34d399;
+        border-color: rgba(52, 211, 153, 0.38);
+    }
+    .fid-tiers-preview-strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: #f8fafc;
+        border: 1px dashed #cbd5e1;
+        margin-bottom: 14px;
+        font-size: 0.76rem;
+    }
+    html.dark-theme .fid-tiers-preview-strip {
+        background: #0c1527;
+        border-color: #26395b;
+        color: #cbd5e1;
+    }
+    .fid-tiers-list {
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+        max-height: 620px;
+        overflow-y: auto;
+        padding-right: 4px;
+    }
+    .fid-tier-editor-card {
+        border-radius: 12px;
+        padding: 12px 14px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-left: 5px solid #0d9488;
+        transition: opacity 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+    html.dark-theme .fid-tier-editor-card {
+        background: #0c1527;
+        border-color: #22324f;
+    }
+    .fid-tier-editor-card.is-inativo {
+        opacity: 0.56;
+        border-style: dashed;
+        border-left-style: solid;
+    }
+    .fid-tier-editor-card.is-inativo:hover {
+        opacity: 0.85;
+    }
+    .fid-tier-top-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+    }
+    .fid-tier-switch-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+        user-select: none;
+        flex-shrink: 0;
+    }
+    .fid-tier-switch {
+        position: relative;
+        width: 38px;
+        height: 21px;
+        display: inline-block;
+    }
+    .fid-tier-switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+    }
+    .fid-tier-slider {
+        position: absolute;
+        inset: 0;
+        background: #94a3b8;
+        border-radius: 999px;
+        transition: background 0.2s ease;
+    }
+    .fid-tier-slider::before {
+        content: "";
+        position: absolute;
+        width: 15px;
+        height: 15px;
+        left: 3px;
+        top: 3px;
+        background: #ffffff;
+        border-radius: 50%;
+        transition: transform 0.2s ease;
+    }
+    .fid-tier-switch input:checked + .fid-tier-slider {
+        background: #10b981;
+    }
+    .fid-tier-switch input:checked + .fid-tier-slider::before {
+        transform: translateX(17px);
+    }
+    .fid-tier-status-lbl {
+        font-size: 0.72rem;
+        font-weight: 800;
+        min-width: 44px;
+        text-transform: uppercase;
+    }
+    .fid-tier-icon-chip {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.92rem;
+        flex-shrink: 0;
+    }
+    .fid-tier-inp,
+    .fid-tier-sel {
+        padding: 7px 10px;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #0f172a;
+        font-size: 0.82rem;
+        font-weight: 600;
+        box-sizing: border-box;
+    }
+    html.dark-theme .fid-tier-inp,
+    html.dark-theme .fid-tier-sel {
+        background: #091122 !important;
+        border-color: #26395b !important;
+        color: #f1f5f9 !important;
+    }
+    html.dark-theme .fid-tier-inp:focus,
+    html.dark-theme .fid-tier-sel:focus {
+        border-color: #14b8a6 !important;
+        outline: none;
+    }
+    .fid-tier-grid-fields {
+        display: grid;
+        grid-template-columns: 145px 105px 1fr;
+        gap: 8px;
+        align-items: end;
+    }
+    @media (max-width: 720px) {
+        .fid-tier-grid-fields {
+            grid-template-columns: 1fr 1fr;
+        }
+        .fid-tier-grid-fields > div:last-child {
+            grid-column: 1 / -1;
+        }
+    }
+    .fid-tier-field-lbl {
+        display: block;
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        color: #64748b;
+        margin-bottom: 3px;
+    }
+    html.dark-theme .fid-tier-field-lbl {
+        color: #94a3b8 !important;
+    }
+    .fid-tier-faixa-hint {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: #0d9488;
+        margin-left: auto;
+        white-space: nowrap;
+    }
+    html.dark-theme .fid-tier-faixa-hint {
+        color: #2dd4bf !important;
+    }
+    .fid-tiers-footer-bar {
+        margin-top: 16px;
+        padding-top: 14px;
+        border-top: 1px solid #e2e8f0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    html.dark-theme .fid-tiers-footer-bar {
+        border-top-color: #22324f;
+    }
 </style>
 
 <?php include 'includes/_sidebar.php'; ?>
@@ -1238,51 +1440,53 @@ include 'includes/_head.php';
                         </table>
                     </div>
 
-                    <!-- 3. GAMIFICAÇÃO & TIERS -->
+                    <!-- 3. GAMIFICAÇÃO & TIERS (10+ NÍVEIS PERSONALIZÁVEIS POR PONTOS) -->
                     <div class="widget-card">
-                        <div class="form-section-title">
-                            <i class="fas fa-trophy" style="color: #f1c40f;"></i> 3. Gamificação por Níveis (Tiers)
+                        <div class="form-section-title" style="justify-content: space-between; flex-wrap: wrap;">
+                            <span><i class="fas fa-trophy" style="color: #f1c40f;"></i> 3. Gamificação por Níveis (Tiers)</span>
+                            <span id="tiers-ativos-contador" class="fid-tiers-counter-pill">
+                                <i class="fas fa-check-circle"></i> <?php echo count($tiers); ?> de <?php echo count($tiersTodos); ?> níveis ativos
+                            </span>
                         </div>
-                        <p style="color: #64748b; font-size: 0.9rem; margin-bottom: 20px;">
-                            Estimule os clientes a subirem de nível através de metas de gastos e benefícios progressivos.
+                        <p style="color: #64748b; font-size: 0.87rem; margin-bottom: 14px;">
+                            Escolha entre os <strong>10 níveis progressivos</strong> (ou crie níveis extras), defina a <strong>pontuação mínima (pts)</strong> de cada faixa, o multiplicador e ative apenas os níveis que deseja usar na sua loja.
                         </p>
 
-                        <!-- TIERS CARDS -->
-                        <div style="display: flex; flex-direction: column; gap: 15px;">
-                            
-                            <!-- BRONZE -->
-                            <div class="fid-tier-bronze" style="border-left: 5px solid #cd7f32; background: #fffaf0; padding: 16px; border-radius: 10px; border-top: 1px solid #fde68a; border-right: 1px solid #fde68a; border-bottom: 1px solid #fde68a;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                                    <strong style="color: #78350f; font-size: 1rem;"><i class="fas fa-shield-alt"></i> Nível Bronze</strong>
-                                    <span style="font-size: 0.8rem; font-weight: 700; color: #78350f;">Meta: R$ 0 a R$ 499</span>
-                                </div>
-                                <div style="font-size: 0.85rem; color: #92400e;">
-                                    <strong>Benefícios:</strong> 1x pontos em todas as compras + Cartão de Selos com 15% OFF a cada 10 compras.
-                                </div>
+                        <!-- BARRA DE AÇÕES RÁPIDAS DOS TIERS -->
+                        <div class="fid-tiers-toolbar">
+                            <div style="display: flex; gap: 7px; flex-wrap: wrap;">
+                                <button type="button" class="btn btn-sm btn-preset-regra" onclick="adicionarNovoTierEditor()" style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 11px; font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; color: #0f172a;">
+                                    <i class="fas fa-plus-circle" style="color: #10b981;"></i> Novo Nível
+                                </button>
+                                <button type="button" class="btn btn-sm btn-preset-regra" onclick="ativarTodosTiersEditor(true)" style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 11px; font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; color: #0f172a;">
+                                    <i class="fas fa-toggle-on" style="color: #38bdf8;"></i> Ativar Todos
+                                </button>
+                                <button type="button" class="btn btn-sm btn-preset-regra" onclick="restaurarTiersPadraoEditor()" style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 11px; font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; color: #0f172a;">
+                                    <i class="fas fa-undo" style="color: #f59e0b;"></i> Restaurar 10 Padrões
+                                </button>
                             </div>
+                        </div>
 
-                            <!-- PRATA -->
-                            <div class="fid-tier-prata" style="border-left: 5px solid #94a3b8; background: #f8fafc; padding: 16px; border-radius: 10px; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                                    <strong style="color: #334155; font-size: 1rem;"><i class="fas fa-medal"></i> Nível Prata</strong>
-                                    <span style="font-size: 0.8rem; font-weight: 700; color: #475569;">Meta: R$ 500 acumulados</span>
-                                </div>
-                                <div style="font-size: 0.85rem; color: #475569;">
-                                    <strong>Benefícios:</strong> 1.2x multiplicador de pontos + 5% de desconto extra no mês de aniversário do pet.
-                                </div>
+                        <!-- ESCADA AO VIVO DOS NÍVEIS ATIVOS -->
+                        <div id="tiers-escada-preview" class="fid-tiers-preview-strip"></div>
+
+                        <!-- LISTA EDITÁVEL DE TIERS -->
+                        <div id="lista-tiers-editor" class="fid-tiers-list"></div>
+
+                        <!-- RODAPÉ DE SALVAMENTO & RECÁLCULO -->
+                        <div class="fid-tiers-footer-bar">
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.8rem; font-weight: 600; cursor: pointer;">
+                                <input type="checkbox" id="chk-recalcular-tiers-clientes" checked style="accent-color: #10b981; width: 16px; height: 16px;">
+                                Recalcular automaticamente o nível (tier) de todos os clientes da unidade conforme a pontuação atual ao salvar
+                            </label>
+
+                            <div id="tiers-save-feedback" style="display: none; padding: 10px 12px; border-radius: 10px; font-size: 0.82rem; font-weight: 700;"></div>
+
+                            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                                <button type="button" id="btn-salvar-tiers" onclick="salvarTiersConfig()" class="btn btn-primary" style="background: #0d9488; border-color: #0d9488; padding: 10px 20px; border-radius: 10px; font-weight: 800; display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+                                    <i class="fas fa-save"></i> Salvar Níveis (Tiers)
+                                </button>
                             </div>
-
-                            <!-- OURO VIP -->
-                            <div class="fid-tier-ouro" style="border-left: 5px solid #f59e0b; background: #fefce8; padding: 16px; border-radius: 10px; border-top: 1px solid #fef08a; border-right: 1px solid #fef08a; border-bottom: 1px solid #fef08a;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                                    <strong style="color: #854d0e; font-size: 1rem;"><i class="fas fa-crown"></i> Nível Ouro VIP</strong>
-                                    <span style="font-size: 0.8rem; font-weight: 700; color: #854d0e;">Meta: R$ 1.500 acumulados</span>
-                                </div>
-                                <div style="font-size: 0.85rem; color: #854d0e;">
-                                    <strong>Benefícios:</strong> 1.5x pontos + Brinde surpresa a cada banho + Fila prioritária no atendimento do balcão.
-                                </div>
-                            </div>
-
                         </div>
                     </div>
 
@@ -1683,12 +1887,12 @@ include 'includes/_head.php';
                                 <?php foreach ($tiers as $tCfg):
                                     $nomeTier = trim((string)($tCfg['nome'] ?? ''));
                                     if ($nomeTier === '') continue;
-                                    $metaTier = (float)($tCfg['meta'] ?? 0);
+                                    $ptsTier = (int)($tCfg['pontos_minimos'] ?? $tCfg['meta'] ?? 0);
                                 ?>
                                     <label class="fid-tier-pill-opt" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: #ffffff; border: 1.5px solid #c4b5fd; color: #1e293b; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
                                         <input type="checkbox" name="tiers_permitidos[]" class="regra-tier-chk" value="<?php echo htmlspecialchars($nomeTier); ?>">
                                         <span><?php echo htmlspecialchars($nomeTier); ?></span>
-                                        <small style="color: #64748b; font-weight: 600;">(≥ R$ <?php echo number_format($metaTier, 0, ',', '.'); ?>)</small>
+                                        <small style="color: #64748b; font-weight: 600;">(≥ <?php echo number_format($ptsTier, 0, ',', '.'); ?> pts)</small>
                                     </label>
                                 <?php endforeach; ?>
                             </div>
@@ -2807,9 +3011,14 @@ function atualizarLivePreviewModal() {
         el.addEventListener("change", atualizarLivePreviewModal);
     }
 });
-document.querySelectorAll(".regra-tier-chk").forEach(chk => {
-    chk.addEventListener("change", atualizarLivePreviewModal);
-});
+const boxRegraTiersPermitidos = document.getElementById("box-regra-tiers-permitidos");
+if (boxRegraTiersPermitidos) {
+    boxRegraTiersPermitidos.addEventListener("change", (ev) => {
+        if (ev.target && ev.target.classList.contains("regra-tier-chk")) {
+            atualizarLivePreviewModal();
+        }
+    });
+}
 
 const inputRegraImagemFundo = document.getElementById("regra-imagem-fundo");
 if (inputRegraImagemFundo) {
@@ -3146,6 +3355,333 @@ if (formSalvarRegraMod) {
 
 // Inicialização automática das regras modulares
 carregarRegrasModulares();
+
+// ══════════════════════════════════════════════════════════════════
+// 8. EDITOR INTERATIVO DE 10+ NÍVEIS (TIERS) POR PONTUAÇÃO & ATIVAÇÃO
+// ══════════════════════════════════════════════════════════════════
+const CRM_TIERS_PADRAO_CATALOGO = <?php echo json_encode($tiersPadraoCatalogo, JSON_UNESCAPED_UNICODE); ?>;
+let crmTiersEditorState = <?php echo json_encode($tiersTodos, JSON_UNESCAPED_UNICODE); ?>;
+
+const CRM_TIER_ICONES_OPTS = [
+    { val: 'fas fa-shield-alt', label: '🛡️ Escudo' },
+    { val: 'fas fa-award', label: '🎖️ Insígnia' },
+    { val: 'fas fa-medal', label: '🏅 Medalha' },
+    { val: 'fas fa-crown', label: '👑 Coroa' },
+    { val: 'fas fa-gem', label: '💎 Gema' },
+    { val: 'fas fa-leaf', label: '🍃 Esmeralda' },
+    { val: 'fas fa-star', label: '⭐ Estrela' },
+    { val: 'fas fa-fire', label: '🔥 Fogo' },
+    { val: 'fas fa-chess-queen', label: '♛ Diamante' },
+    { val: 'fas fa-trophy', label: '🏆 Troféu' },
+    { val: 'fas fa-paw', label: '🐾 Patinha' }
+];
+
+function formatarIntPtBr(v) {
+    return new Intl.NumberFormat('pt-BR').format(Math.max(0, parseInt(v || 0, 10) || 0));
+}
+
+function renderTiersEditor() {
+    const container = document.getElementById('lista-tiers-editor');
+    if (!container) return;
+
+    let html = '';
+    crmTiersEditorState.forEach((t, idx) => {
+        const ativo = Number(t.ativo) === 1;
+        const cor = /^#[0-9a-fA-F]{6}$/.test(String(t.cor || '')) ? t.cor : '#0d9488';
+        const icone = t.icone || 'fas fa-star';
+        const pts = Math.max(0, parseInt(t.pontos_minimos ?? t.meta ?? 0, 10) || 0);
+        const mult = parseFloat(t.multiplicador ?? 1.0) || 1.0;
+
+        const iconeOptions = CRM_TIER_ICONES_OPTS.map(op =>
+            `<option value="${op.val}" ${op.val === icone ? 'selected' : ''}>${op.label}</option>`
+        ).join('');
+
+        html += `
+            <div class="fid-tier-editor-card ${ativo ? '' : 'is-inativo'}" data-tier-idx="${idx}" style="border-left-color: ${cor};">
+                <div class="fid-tier-top-row">
+                    <label class="fid-tier-switch-wrap" title="Ativar ou desativar este nível">
+                        <span class="fid-tier-switch">
+                            <input type="checkbox" class="js-tier-ativo" ${ativo ? 'checked' : ''} onchange="onTierFieldChange(${idx})">
+                            <span class="fid-tier-slider"></span>
+                        </span>
+                        <span class="fid-tier-status-lbl" style="color: ${ativo ? '#10b981' : '#94a3b8'};">${ativo ? 'Ativo' : 'Inativo'}</span>
+                    </label>
+
+                    <span class="fid-tier-icon-chip js-tier-icon-chip" style="background: ${cor}22; color: ${cor}; border: 1px solid ${cor}55;">
+                        <i class="${crmEscapeHtml(icone)}"></i>
+                    </span>
+
+                    <input type="text" class="fid-tier-inp js-tier-nome" value="${crmEscapeHtml(t.nome || '')}" placeholder="Nome do Nível" maxlength="50" style="flex: 1.2; min-width: 130px; font-weight: 800;" oninput="onTierFieldChange(${idx})">
+
+                    <input type="color" class="js-tier-cor" value="${cor}" title="Cor do Nível" style="width: 34px; height: 32px; padding: 2px; border-radius: 7px; border: 1px solid #334a70; background: transparent; cursor: pointer;" oninput="onTierFieldChange(${idx})">
+
+                    <select class="fid-tier-sel js-tier-icone" data-no-auto-select2="1" title="Ícone do Nível" style="width: 122px;" onchange="onTierFieldChange(${idx})">
+                        ${iconeOptions}
+                    </select>
+
+                    <span class="fid-tier-faixa-hint js-tier-faixa-hint"></span>
+
+                    <button type="button" onclick="removerTierEditor(${idx})" title="Remover este nível" class="btn btn-sm fid-btn-excluir" style="background: #fee2e2; color: #dc2626; border: none; border-radius: 7px; padding: 6px 9px; cursor: pointer;">
+                        <i class="fas fa-trash-alt"></i>
+                    </button>
+                </div>
+
+                <div class="fid-tier-grid-fields">
+                    <div>
+                        <label class="fid-tier-field-lbl"><i class="fas fa-star" style="color:#f59e0b;"></i> Pontos Mínimos (pts)</label>
+                        <input type="number" min="0" step="10" class="fid-tier-inp js-tier-pts" value="${pts}" style="width: 100%; font-weight: 800;" oninput="onTierFieldChange(${idx})">
+                    </div>
+                    <div>
+                        <label class="fid-tier-field-lbl"><i class="fas fa-bolt" style="color:#38bdf8;"></i> Multiplicador</label>
+                        <input type="number" min="0.5" max="20" step="0.05" class="fid-tier-inp js-tier-mult" value="${mult.toFixed(2)}" style="width: 100%;" oninput="onTierFieldChange(${idx})">
+                    </div>
+                    <div>
+                        <label class="fid-tier-field-lbl"><i class="fas fa-gift" style="color:#10b981;"></i> Benefícios do Nível</label>
+                        <input type="text" class="fid-tier-inp js-tier-beneficio" value="${crmEscapeHtml(t.beneficio || '')}" placeholder="Ex: 1.5x pontos + brinde surpresa + fila prioritária..." maxlength="260" style="width: 100%;" oninput="onTierFieldChange(${idx})">
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+
+    container.innerHTML = html;
+    atualizarResumoFaixasTiers();
+}
+
+function onTierFieldChange(idx) {
+    const card = document.querySelector(`#lista-tiers-editor .fid-tier-editor-card[data-tier-idx="${idx}"]`);
+    if (!card || !crmTiersEditorState[idx]) return;
+
+    const ativo = !!card.querySelector('.js-tier-ativo')?.checked;
+    const nome = (card.querySelector('.js-tier-nome')?.value || '').trim();
+    const cor = card.querySelector('.js-tier-cor')?.value || '#0d9488';
+    const icone = card.querySelector('.js-tier-icone')?.value || 'fas fa-star';
+    const pts = Math.max(0, parseInt(card.querySelector('.js-tier-pts')?.value || '0', 10) || 0);
+    const mult = Math.max(0.5, parseFloat(card.querySelector('.js-tier-mult')?.value || '1') || 1.0);
+    const beneficio = (card.querySelector('.js-tier-beneficio')?.value || '').trim();
+
+    crmTiersEditorState[idx] = {
+        ...crmTiersEditorState[idx],
+        nome,
+        cor,
+        icone,
+        pontos_minimos: pts,
+        meta: pts,
+        multiplicador: mult,
+        beneficio,
+        ativo: ativo ? 1 : 0
+    };
+
+    card.classList.toggle('is-inativo', !ativo);
+    card.style.borderLeftColor = cor;
+    const stLbl = card.querySelector('.fid-tier-status-lbl');
+    if (stLbl) {
+        stLbl.textContent = ativo ? 'Ativo' : 'Inativo';
+        stLbl.style.color = ativo ? '#10b981' : '#94a3b8';
+    }
+    const chip = card.querySelector('.js-tier-icon-chip');
+    if (chip) {
+        chip.style.background = `${cor}22`;
+        chip.style.color = cor;
+        chip.style.borderColor = `${cor}55`;
+        chip.innerHTML = `<i class="${crmEscapeHtml(icone)}"></i>`;
+    }
+
+    atualizarResumoFaixasTiers();
+}
+
+function atualizarResumoFaixasTiers() {
+    const ativosOrdenados = crmTiersEditorState
+        .map((t, idx) => ({ ...t, _idx: idx }))
+        .filter(t => Number(t.ativo) === 1 && (t.nome || '').trim() !== '')
+        .sort((a, b) => (parseInt(a.pontos_minimos || 0, 10) - parseInt(b.pontos_minimos || 0, 10)));
+
+    const total = crmTiersEditorState.length;
+    const qtdAtivos = ativosOrdenados.length;
+    const contEl = document.getElementById('tiers-ativos-contador');
+    if (contEl) {
+        contEl.innerHTML = `<i class="fas fa-check-circle"></i> ${qtdAtivos} de ${total} níveis ativos`;
+    }
+
+    // Atualiza faixa calculada em cada card
+    const faixasPorIdx = {};
+    ativosOrdenados.forEach((t, pos) => {
+        const minP = parseInt(t.pontos_minimos || 0, 10);
+        const prox = ativosOrdenados[pos + 1];
+        if (prox) {
+            const maxP = Math.max(minP, parseInt(prox.pontos_minimos || 0, 10) - 1);
+            faixasPorIdx[t._idx] = `Faixa: ${formatarIntPtBr(minP)} a ${formatarIntPtBr(maxP)} pts`;
+        } else {
+            faixasPorIdx[t._idx] = `A partir de ${formatarIntPtBr(minP)} pts`;
+        }
+    });
+
+    document.querySelectorAll('#lista-tiers-editor .fid-tier-editor-card').forEach(card => {
+        const idx = parseInt(card.getAttribute('data-tier-idx') || '-1', 10);
+        const hintEl = card.querySelector('.js-tier-faixa-hint');
+        if (!hintEl) return;
+        if (faixasPorIdx[idx]) {
+            hintEl.textContent = faixasPorIdx[idx];
+            hintEl.style.opacity = '1';
+        } else {
+            hintEl.textContent = 'Desativado';
+            hintEl.style.opacity = '0.55';
+        }
+    });
+
+    // Atualiza escada visual de níveis ativos
+    const escadaEl = document.getElementById('tiers-escada-preview');
+    if (escadaEl) {
+        if (ativosOrdenados.length === 0) {
+            escadaEl.innerHTML = `<span style="color:#ef4444;font-weight:700;"><i class="fas fa-exclamation-triangle"></i> Ative pelo menos 1 nível para salvar.</span>`;
+        } else {
+            escadaEl.innerHTML = `<strong style="margin-right:4px;opacity:0.8;">Escada Ativa:</strong> ` + ativosOrdenados.map((t, i) => {
+                const c = /^#[0-9a-fA-F]{6}$/.test(String(t.cor || '')) ? t.cor : '#0d9488';
+                const seta = (i < ativosOrdenados.length - 1) ? `<i class="fas fa-chevron-right" style="opacity:0.45;font-size:0.65rem;"></i>` : '';
+                return `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:${c}22;color:${c};border:1px solid ${c}55;font-weight:700;"><i class="${crmEscapeHtml(t.icone || 'fas fa-star')}"></i> ${crmEscapeHtml(t.nome)} <small style="opacity:0.9;">(${formatarIntPtBr(t.pontos_minimos)} pts)</small></span>${seta}`;
+            }).join('');
+        }
+    }
+}
+
+function adicionarNovoTierEditor() {
+    const maiorPts = crmTiersEditorState.reduce((mx, t) => Math.max(mx, parseInt(t.pontos_minimos || 0, 10) || 0), 0);
+    crmTiersEditorState.push({
+        slug: 'nivel_' + (crmTiersEditorState.length + 1),
+        nome: 'Novo Nível ' + (crmTiersEditorState.length + 1),
+        pontos_minimos: maiorPts + 5000,
+        meta: maiorPts + 5000,
+        ativo: 1,
+        cor: '#14b8a6',
+        icone: 'fas fa-star',
+        multiplicador: 2.0,
+        beneficio: 'Benefícios VIP personalizados para este nível.'
+    });
+    renderTiersEditor();
+    const listEl = document.getElementById('lista-tiers-editor');
+    if (listEl) listEl.scrollTop = listEl.scrollHeight;
+}
+
+function ativarTodosTiersEditor(estado) {
+    crmTiersEditorState = crmTiersEditorState.map(t => ({ ...t, ativo: estado ? 1 : 0 }));
+    renderTiersEditor();
+}
+
+function restaurarTiersPadraoEditor() {
+    if (!confirm('Restaurar os 10 níveis padrão (Bronze até Black Elite) com as pontuações sugeridas? Você poderá ajustar antes de salvar.')) return;
+    crmTiersEditorState = CRM_TIERS_PADRAO_CATALOGO.map(t => ({ ...t }));
+    renderTiersEditor();
+}
+
+function removerTierEditor(idx) {
+    const t = crmTiersEditorState[idx];
+    if (!t) return;
+    if (crmTiersEditorState.length <= 1) {
+        alert('É necessário manter pelo menos 1 nível cadastrado.');
+        return;
+    }
+    if (!confirm(`Remover o nível "${t.nome || 'Sem nome'}" da lista? (A alteração só é aplicada ao clicar em Salvar Níveis).`)) return;
+    crmTiersEditorState.splice(idx, 1);
+    renderTiersEditor();
+}
+
+function sincronizarTiersNosModais(tiersAtivos) {
+    const boxRegra = document.getElementById('box-regra-tiers-permitidos');
+    if (boxRegra && Array.isArray(tiersAtivos)) {
+        const marcadosRegra = new Set(Array.from(boxRegra.querySelectorAll('.regra-tier-chk:checked')).map(c => c.value.toLowerCase()));
+        boxRegra.innerHTML = tiersAtivos.map(t => {
+            const nm = String(t.nome || '').trim();
+            if (!nm) return '';
+            const pts = parseInt(t.pontos_minimos ?? t.meta ?? 0, 10) || 0;
+            const chk = marcadosRegra.has(nm.toLowerCase()) ? 'checked' : '';
+            return `<label class="fid-tier-pill-opt" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: #ffffff; border: 1.5px solid #c4b5fd; color: #1e293b; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                <input type="checkbox" name="tiers_permitidos[]" class="regra-tier-chk" value="${crmEscapeHtml(nm)}" ${chk}>
+                <span>${crmEscapeHtml(nm)}</span>
+                <small style="color: #64748b; font-weight: 600;">(≥ ${formatarIntPtBr(pts)} pts)</small>
+            </label>`;
+        }).join('');
+    }
+
+    const boxPromo = document.getElementById('box-promo-tiers-permitidos');
+    if (boxPromo && Array.isArray(tiersAtivos)) {
+        const marcadosPromo = new Set(Array.from(boxPromo.querySelectorAll('.promo-tier-chk:checked')).map(c => c.value.toLowerCase()));
+        boxPromo.innerHTML = tiersAtivos.map(t => {
+            const nm = String(t.nome || '').trim();
+            if (!nm) return '';
+            const chk = marcadosPromo.has(nm.toLowerCase()) ? 'checked' : '';
+            return `<label class="fid-tier-pill-opt" style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; background: #ffffff; border: 1.5px solid #c4b5fd; color: #1e293b; font-size: 0.77rem; font-weight: 700; cursor: pointer;">
+                <input type="checkbox" name="tiers_permitidos[]" class="promo-tier-chk" value="${crmEscapeHtml(nm)}" ${chk}>
+                <span>${crmEscapeHtml(nm)}</span>
+            </label>`;
+        }).join('');
+    }
+}
+
+function mostrarFeedbackTiers(ok, msg) {
+    const fb = document.getElementById('tiers-save-feedback');
+    if (!fb) return;
+    const isDark = document.documentElement.classList.contains('dark-theme');
+    fb.style.display = 'block';
+    fb.style.background = ok ? 'rgba(16, 185, 129, 0.16)' : 'rgba(239, 68, 68, 0.16)';
+    fb.style.color = ok ? (isDark ? '#34d399' : '#047857') : (isDark ? '#fca5a5' : '#dc2626');
+    fb.style.border = ok ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(239, 68, 68, 0.4)';
+    fb.innerHTML = (ok ? '<i class="fas fa-check-circle"></i> ' : '<i class="fas fa-exclamation-triangle"></i> ') + crmEscapeHtml(msg);
+}
+
+function salvarTiersConfig() {
+    const validos = crmTiersEditorState.filter(t => (t.nome || '').trim() !== '');
+    const ativos = validos.filter(t => Number(t.ativo) === 1);
+    if (ativos.length === 0) {
+        mostrarFeedbackTiers(false, 'Ative pelo menos 1 nível com nome preenchido antes de salvar.');
+        return;
+    }
+
+    const recalcular = !!document.getElementById('chk-recalcular-tiers-clientes')?.checked;
+    const btn = document.getElementById('btn-salvar-tiers');
+    const orig = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Salvando níveis...';
+    }
+
+    fetch('api_fidelidade.php?acao=salvar_tiers_config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            instituicao_id: <?php echo (int)$id_loja; ?>,
+            tiers: validos,
+            recalcular_clientes: recalcular ? 1 : 0
+        })
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        }
+        if (!res.success) {
+            mostrarFeedbackTiers(false, res.message || 'Erro ao salvar os níveis.');
+            return;
+        }
+        if (Array.isArray(res.tiers)) {
+            crmTiersEditorState = res.tiers;
+            renderTiersEditor();
+        }
+        if (Array.isArray(res.tiers_ativos)) {
+            sincronizarTiersNosModais(res.tiers_ativos);
+        }
+        mostrarFeedbackTiers(true, res.message);
+    })
+    .catch(() => {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        }
+        mostrarFeedbackTiers(false, 'Erro de comunicação ao salvar os níveis.');
+    });
+}
+
+renderTiersEditor();
 
 </script>
 

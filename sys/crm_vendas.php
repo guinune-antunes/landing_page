@@ -55,19 +55,28 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute([$id_loja_fid, $id_loja]);
 $todasOportunidades = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Helper para classificar Tier VIP
-$classificarTier = static function ($tierRaw): array {
+// Carrega configuração de tiers dinâmicos (10+ níveis configuráveis por pontuação)
+$stCfgFidCrm = $pdo->prepare("SELECT tiers_config FROM fidelidade_config WHERE instituicao_id = ? LIMIT 1");
+$stCfgFidCrm->execute([$id_loja_fid]);
+$cfgFidCrmRow = $stCfgFidCrm->fetch(PDO::FETCH_ASSOC) ?: [];
+$tiersConfigAtivosCrm = crmObterTiersConfigurados($cfgFidCrmRow, true);
+$tiersConfigTodosCrm  = crmObterTiersConfigurados($cfgFidCrmRow, false);
+$mapaMetaTiersCrm = [];
+foreach ($tiersConfigTodosCrm as $tMeta) {
+    $mapaMetaTiersCrm[$tMeta['slug']] = $tMeta;
+}
+
+// Helper dinâmico para classificar Tier VIP (suporta todos os 10+ níveis e personalizados)
+$classificarTier = static function ($tierRaw) use ($mapaMetaTiersCrm): array {
     $tierRaw = trim((string)$tierRaw);
-    if (stripos($tierRaw, 'Ouro') !== false || stripos($tierRaw, 'Diamante') !== false) {
-        return ['ouro_vip', $tierRaw];
+    if ($tierRaw === '') {
+        return ['sem_carteira', 'Sem Carteira'];
     }
-    if (stripos($tierRaw, 'Prata') !== false) {
-        return ['prata', $tierRaw];
+    $slug = crmSlugTier($tierRaw);
+    if (isset($mapaMetaTiersCrm[$slug])) {
+        return [$slug, (string)$mapaMetaTiersCrm[$slug]['nome']];
     }
-    if ($tierRaw !== '') {
-        return ['bronze', $tierRaw];
-    }
-    return ['sem_carteira', 'Sem Carteira'];
+    return [$slug, $tierRaw];
 };
 
 // Contadores para KPIs e filtros
@@ -313,12 +322,15 @@ $contStatusAba = [
     'venda_fechada' => 0,
     'cancelado'     => 0,
 ];
-$contTierAba = [
-    'ouro_vip'     => 0,
-    'prata'        => 0,
-    'bronze'       => 0,
-    'sem_carteira' => 0,
-];
+$contTierAba = [];
+$labelsTierFiltro = [];
+foreach (array_reverse($tiersConfigAtivosCrm) as $tOpt) {
+    $contTierAba[$tOpt['slug']] = 0;
+    $labelsTierFiltro[$tOpt['slug']] = (string)$tOpt['nome'];
+}
+$contTierAba['sem_carteira'] = 0;
+$labelsTierFiltro['sem_carteira'] = 'Sem Carteira VIP';
+
 $totalNormalAba = 0;
 foreach ($listaExibicao as $itAba) {
     if (!empty($itAba['is_blacklist_only'])) {
@@ -334,9 +346,12 @@ foreach ($listaExibicao as $itAba) {
     if ($itAba['tentativas_sem_resposta'] > 0) {
         $contStatusAba['sem_resposta']++;
     }
-    if (isset($contTierAba[$itAba['tier_key']])) {
-        $contTierAba[$itAba['tier_key']]++;
+    $tK = $itAba['tier_key'];
+    if (!isset($contTierAba[$tK])) {
+        $contTierAba[$tK] = 0;
+        $labelsTierFiltro[$tK] = (string)$itAba['tier_label'];
     }
+    $contTierAba[$tK]++;
 }
 ?>
 
@@ -788,10 +803,11 @@ html.dark-theme .crm-op-no-resp-panel {
                         </label>
                         <select id="filtro-tier-crm" class="crm-v-select" data-no-auto-select2="1">
                             <option value="todos">Todos os Níveis VIP</option>
-                            <option value="ouro_vip" <?php echo $tierInicialUrl === 'ouro_vip' ? 'selected' : ''; ?>>Ouro VIP (<?php echo $contTierAba['ouro_vip']; ?>)</option>
-                            <option value="prata" <?php echo $tierInicialUrl === 'prata' ? 'selected' : ''; ?>>Prata (<?php echo $contTierAba['prata']; ?>)</option>
-                            <option value="bronze" <?php echo $tierInicialUrl === 'bronze' ? 'selected' : ''; ?>>Bronze (<?php echo $contTierAba['bronze']; ?>)</option>
-                            <option value="sem_carteira" <?php echo $tierInicialUrl === 'sem_carteira' ? 'selected' : ''; ?>>Sem Carteira VIP (<?php echo $contTierAba['sem_carteira']; ?>)</option>
+                            <?php foreach ($labelsTierFiltro as $tSlugOpt => $tLblOpt): ?>
+                                <option value="<?php echo htmlspecialchars($tSlugOpt); ?>" <?php echo $tierInicialUrl === $tSlugOpt ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($tLblOpt); ?> (<?php echo (int)($contTierAba[$tSlugOpt] ?? 0); ?>)
+                                </option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
 
@@ -879,9 +895,17 @@ html.dark-theme .crm-op-no-resp-panel {
                     $linkZap = "https://wa.me/$telefoneLimpo?text=" . urlencode($msgZap);
 
                     $ehGato = (stripos((string)($op['especie'] ?? ''), 'gat') !== false || stripos((string)($op['especie'] ?? ''), 'felin') !== false);
-                    $tierPillCls = $op['tier_key'] === 'ouro_vip'
-                        ? 'crm-pill-tier-ouro'
-                        : ($op['tier_key'] === 'prata' ? 'crm-pill-tier-prata' : 'crm-pill-tier-bronze');
+                    $tierMetaCard = $mapaMetaTiersCrm[$op['tier_key']] ?? null;
+                    $tierCorCard = $tierMetaCard['cor'] ?? '';
+                    $tierIcoCard = $tierMetaCard['icone'] ?? 'fas fa-crown';
+                    $tierPillStyle = preg_match('/^#[0-9a-fA-F]{6}$/', (string)$tierCorCard)
+                        ? "background: {$tierCorCard}24; color: {$tierCorCard}; border: 1px solid {$tierCorCard}55;"
+                        : '';
+                    $tierPillCls = $tierPillStyle !== ''
+                        ? ''
+                        : ($op['tier_key'] === 'ouro_vip'
+                            ? 'crm-pill-tier-ouro'
+                            : ($op['tier_key'] === 'prata' ? 'crm-pill-tier-prata' : 'crm-pill-tier-bronze'));
 
                     $payloadModal = [
                         'id'                      => (int)$op['id'],
@@ -973,8 +997,8 @@ html.dark-theme .crm-op-no-resp-panel {
                                     </span>
                                 </div>
                                 <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
-                                    <span class="crm-pill-mini <?php echo $tierPillCls; ?>">
-                                        <i class="fas fa-crown"></i> <?php echo htmlspecialchars($op['tier_label']); ?>
+                                    <span class="crm-pill-mini <?php echo $tierPillCls; ?>"<?php echo $tierPillStyle !== '' ? ' style="' . htmlspecialchars($tierPillStyle, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>>
+                                        <i class="<?php echo htmlspecialchars($tierIcoCard); ?>"></i> <?php echo htmlspecialchars($op['tier_label']); ?>
                                     </span>
                                     <span class="crm-pill-mini crm-pill-pts js-card-pontos-pill" data-cliente-id="<?php echo (int)$op['cliente_id']; ?>">
                                         <i class="fas fa-star"></i> <span class="js-pts-num"><?php echo number_format((int)$op['pontos_acumulados'], 0, ',', '.'); ?></span> pts
