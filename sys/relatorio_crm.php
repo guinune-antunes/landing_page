@@ -217,12 +217,24 @@ if ($cliente_id > 0) {
                    LEFT JOIN servicos serv ON r.categoria_alvo = 'item_especifico' AND r.item_alvo_tipo = 'servico' AND serv.id = r.item_alvo_id
                    WHERE r.instituicao_id = ? AND (r.ativo = 1 OR cpr.id IS NOT NULL)
                    ORDER BY r.ativo DESC, r.prioridade ASC, r.id ASC";
+        crmGarantirColunasTravasElegibilidade($pdo);
         $stReg = $pdo->prepare($sqlReg);
         $stReg->execute([$cliente_id, $id_loja_fid]);
         $agoraTs = time();
         foreach ($stReg->fetchAll(PDO::FETCH_ASSOC) as $rRow) {
             $progRow = ($rRow['progresso_atual'] !== null || $rRow['ciclos_completados'] !== null) ? $rRow : null;
-            $rRow['_status'] = crmAvaliarPoliticaReentradaRegra($rRow, $progRow, $agoraTs);
+            $stEvalRow = crmAvaliarPoliticaReentradaRegra($rRow, $progRow, $agoraTs);
+            $travaRow = crmAvaliarTravaNivelEPontos($rRow, $cliFid, $cliente_id);
+            if (!$travaRow['elegivel']) {
+                $stEvalRow['pode_participar'] = false;
+                $stEvalRow['pode_resgatar'] = false;
+                $stEvalRow['status_codigo'] = 'bloqueado_elegibilidade';
+                $stEvalRow['status_label'] = 'Travada (Nível/Pontos)';
+                $stEvalRow['motivo_bloqueio'] = $travaRow['motivo_bloqueio'];
+                $rRow['recompensa_disponivel'] = 0;
+            }
+            $rRow['_status'] = $stEvalRow;
+            $rRow['_trava'] = $travaRow;
             $regrasCliente[] = $rRow;
         }
 

@@ -367,13 +367,157 @@ if (!function_exists('crmAvaliarPoliticaReentradaRegra')) {
     }
 }
 
+if (!function_exists('crmGarantirColunasTravasElegibilidade')) {
+    /**
+     * Garante idempotentemente as colunas de trava por Nível VIP (tiers_permitidos)
+     * e por Pontuação Mínima (pontos_minimos) em fidelidade_regras e promocoes.
+     */
+    function crmGarantirColunasTravasElegibilidade(PDO $pdo): void {
+        static $verificado = false;
+        if ($verificado) {
+            return;
+        }
+        $verificado = true;
+        foreach (['fidelidade_regras', 'promocoes'] as $tbl) {
+            try {
+                $cols = $pdo->query("SHOW COLUMNS FROM {$tbl}")->fetchAll(PDO::FETCH_COLUMN);
+                if (!in_array('tiers_permitidos', $cols, true)) {
+                    $pdo->exec("ALTER TABLE {$tbl} ADD COLUMN tiers_permitidos JSON NULL DEFAULT NULL");
+                }
+                if (!in_array('pontos_minimos', $cols, true)) {
+                    $pdo->exec("ALTER TABLE {$tbl} ADD COLUMN pontos_minimos INT UNSIGNED NULL DEFAULT NULL");
+                }
+            } catch (Throwable $e) {}
+        }
+    }
+
+    /**
+     * Normaliza lista de níveis VIP permitidos (JSON string, array ou null) para array de strings limpas.
+     */
+    function crmNormalizarTiersPermitidos($raw): array {
+        if ($raw === null || $raw === '' || $raw === '[]') {
+            return [];
+        }
+        $arr = is_array($raw) ? $raw : json_decode((string)$raw, true);
+        if (!is_array($arr)) {
+            return [];
+        }
+        $out = [];
+        foreach ($arr as $v) {
+            $s = trim((string)$v);
+            if ($s !== '' && !in_array($s, $out, true)) {
+                $out[] = $s;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Avalia se um cliente atende às travas de Nível VIP (tiers_permitidos) e Pontuação Mínima (pontos_minimos)
+     * de uma regra modular ou promoção relâmpago.
+     */
+    function crmAvaliarTravaNivelEPontos(array $entidade, ?array $cliFid, ?int $clienteId): array {
+        $tiersPermitidos = crmNormalizarTiersPermitidos($entidade['tiers_permitidos'] ?? null);
+        $pontosMinimos = max(0, (int)($entidade['pontos_minimos'] ?? 0));
+
+        $partesResumo = [];
+        if (!empty($tiersPermitidos)) {
+            $partesResumo[] = 'Nível: ' . implode(', ', $tiersPermitidos);
+        }
+        if ($pontosMinimos > 0) {
+            $partesResumo[] = 'Mín. ' . number_format($pontosMinimos, 0, ',', '.') . ' pts';
+        }
+        $resumoTrava = implode(' · ', $partesResumo);
+
+        if (empty($tiersPermitidos) && $pontosMinimos <= 0) {
+            return [
+                'elegivel'         => true,
+                'precisa_cliente'  => false,
+                'tiers_permitidos' => [],
+                'pontos_minimos'   => 0,
+                'motivo_bloqueio'  => null,
+                'resumo_trava'     => '',
+            ];
+        }
+
+        if (!$clienteId || $clienteId <= 0) {
+            return [
+                'elegivel'         => false,
+                'precisa_cliente'  => true,
+                'tiers_permitidos' => $tiersPermitidos,
+                'pontos_minimos'   => $pontosMinimos,
+                'motivo_bloqueio'  => "Identifique o cliente cadastrado para validar acesso ({$resumoTrava}).",
+                'resumo_trava'     => $resumoTrava,
+            ];
+        }
+
+        $tierCliente = trim((string)($cliFid['tier_atual'] ?? ''));
+        if ($tierCliente === '') {
+            $tierCliente = 'Bronze';
+        }
+        $pontosCliente = (int)($cliFid['pontos_acumulados'] ?? 0);
+
+        if (!empty($tiersPermitidos)) {
+            $tierNorm = mb_strtolower($tierCliente, 'UTF-8');
+            $permitido = false;
+            foreach ($tiersPermitidos as $tp) {
+                if (mb_strtolower($tp, 'UTF-8') === $tierNorm) {
+                    $permitido = true;
+                    break;
+                }
+            }
+            if (!$permitido) {
+                return [
+                    'elegivel'         => false,
+                    'precisa_cliente'  => false,
+                    'tiers_permitidos' => $tiersPermitidos,
+                    'pontos_minimos'   => $pontosMinimos,
+                    'motivo_bloqueio'  => 'Exclusiva para nível(is): ' . implode(', ', $tiersPermitidos) . " (nível atual: {$tierCliente}).",
+                    'resumo_trava'     => $resumoTrava,
+                ];
+            }
+        }
+
+        if ($pontosMinimos > 0 && $pontosCliente < $pontosMinimos) {
+            $faltam = $pontosMinimos - $pontosCliente;
+            return [
+                'elegivel'         => false,
+                'precisa_cliente'  => false,
+                'tiers_permitidos' => $tiersPermitidos,
+                'pontos_minimos'   => $pontosMinimos,
+                'motivo_bloqueio'  => 'Exige mínimo de ' . number_format($pontosMinimos, 0, ',', '.') . ' pts (saldo atual: '
+                    . number_format($pontosCliente, 0, ',', '.') . ' pts — faltam ' . number_format($faltam, 0, ',', '.') . ' pts).',
+                'resumo_trava'     => $resumoTrava,
+            ];
+        }
+
+        return [
+            'elegivel'         => true,
+            'precisa_cliente'  => false,
+            'tiers_permitidos' => $tiersPermitidos,
+            'pontos_minimos'   => $pontosMinimos,
+            'motivo_bloqueio'  => null,
+            'resumo_trava'     => $resumoTrava,
+        ];
+    }
+}
+
 if (!function_exists('crmAvaliarPromocoesCarrinho')) {
     /**
-     * Avalia todas as promoções relâmpago vigentes contra os itens do carrinho e a política de reentrada do cliente.
+     * Avalia todas as promoções relâmpago vigentes contra os itens do carrinho,
+     * travas de nível VIP / pontuação mínima e política de reentrada do cliente.
      */
-    function crmAvaliarPromocoesCarrinho(PDO $pdo, int $idLoja, array $itensNormalizados, ?int $clienteId, ?int $agoraTs = null): array {
+    function crmAvaliarPromocoesCarrinho(PDO $pdo, int $idLoja, array $itensNormalizados, ?int $clienteId, ?int $agoraTs = null, ?array $cliFid = null, ?int $idLojaFid = null): array {
+        crmGarantirColunasTravasElegibilidade($pdo);
         $agoraTs = $agoraTs ?? time();
         $agoraSql = date('Y-m-d H:i:s', $agoraTs);
+
+        if ($cliFid === null && $clienteId && $clienteId > 0) {
+            $lojaFidRes = $idLojaFid ?: (function_exists('obterInstituicaoFidelidade') ? (int)obterInstituicaoFidelidade($pdo, $idLoja) : $idLoja);
+            $stCfP = $pdo->prepare("SELECT * FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ? LIMIT 1");
+            $stCfP->execute([$lojaFidRes, $clienteId]);
+            $cliFid = $stCfP->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
 
         $st = $pdo->prepare("SELECT * FROM promocoes
                              WHERE instituicao_id = ? AND ativo = 1
@@ -416,6 +560,27 @@ if (!function_exists('crmAvaliarPromocoesCarrinho')) {
                     'id' => (int)$pr['id'],
                     'titulo' => $pr['titulo'],
                     'motivo' => "Limite global de {$limGlobal} uso(s) esgotado."
+                ];
+                continue;
+            }
+
+            // Trava por Nível VIP (tiers_permitidos) e Pontuação Mínima (pontos_minimos)
+            $travaCheck = crmAvaliarTravaNivelEPontos($pr, $cliFid, $clienteId);
+            if ($travaCheck['precisa_cliente']) {
+                $pendentesId[] = [
+                    'id' => (int)$pr['id'],
+                    'titulo' => $pr['titulo'],
+                    'desconto_percentual' => (float)$pr['desconto_percentual'],
+                    'politica_reentrada' => $politica,
+                    'motivo' => $travaCheck['motivo_bloqueio']
+                ];
+                continue;
+            }
+            if (!$travaCheck['elegivel']) {
+                $bloqueadas[] = [
+                    'id' => (int)$pr['id'],
+                    'titulo' => $pr['titulo'],
+                    'motivo' => $travaCheck['motivo_bloqueio']
                 ];
                 continue;
             }
@@ -535,8 +700,15 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
         }
         $subtotalBruto = round($subtotalBruto, 2);
 
-        // 1. Promoções Relâmpago vigentes
-        $promoEval = crmAvaliarPromocoesCarrinho($pdo, $idLoja, $itensNorm, $clienteId, $agoraTs);
+        $cliFid = null;
+        if ($clienteId && $clienteId > 0) {
+            $stCf = $pdo->prepare("SELECT * FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ?");
+            $stCf->execute([$idLojaFid, $clienteId]);
+            $cliFid = $stCf->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+
+        // 1. Promoções Relâmpago vigentes (incluindo trava por Nível VIP e Pontuação Mínima)
+        $promoEval = crmAvaliarPromocoesCarrinho($pdo, $idLoja, $itensNorm, $clienteId, $agoraTs, $cliFid, $idLojaFid);
         $descontoPromos = min($subtotalBruto, $promoEval['total_desconto_promocao']);
         $restanteParaDesconto = max(0.0, round($subtotalBruto - $descontoPromos - max(0.0, $descontoManual), 2));
 
@@ -565,13 +737,6 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
                 ['nome' => 'Ouro VIP', 'meta' => 1500],
             ])
         ];
-
-        $cliFid = null;
-        if ($clienteId && $clienteId > 0) {
-            $stCf = $pdo->prepare("SELECT * FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ?");
-            $stCf->execute([$idLojaFid, $clienteId]);
-            $cliFid = $stCf->fetch(PDO::FETCH_ASSOC) ?: null;
-        }
 
         // 3. Regras modulares ordenadas por prioridade (1 = mais prioritária)
         $stRegras = $pdo->prepare("SELECT * FROM fidelidade_regras
@@ -608,6 +773,18 @@ if (!function_exists('crmAvaliarCarrinhoCompleto')) {
             // Verifica itens alvo
             $alvoCheck = crmContarItensElegiveisRegra($r, $itensNorm);
             if (!$alvoCheck['match']) {
+                continue;
+            }
+
+            // Trava de acesso por Nível VIP (tiers_permitidos) e Pontuação Mínima (pontos_minimos)
+            $travaRegra = crmAvaliarTravaNivelEPontos($r, $cliFid, $clienteId);
+            if (!$travaRegra['elegivel']) {
+                $regrasBloqueadas[] = [
+                    'id'            => (int)$r['id'],
+                    'nome_regra'    => $r['nome_regra'],
+                    'status_codigo' => 'bloqueado_elegibilidade',
+                    'motivo'        => $travaRegra['motivo_bloqueio'],
+                ];
                 continue;
             }
 
@@ -1286,6 +1463,15 @@ if (!function_exists('crmResgatarRegraModularBalcao')) {
         $regra = $stR->fetch(PDO::FETCH_ASSOC);
         if (!$regra) {
             return ['success' => false, 'message' => 'Regra não encontrada nesta loja.'];
+        }
+
+        // Valida trava por Nível VIP e Pontuação Mínima no resgate manual
+        $stCfResg = $pdo->prepare("SELECT * FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ? LIMIT 1");
+        $stCfResg->execute([$idLojaFid, $clienteId]);
+        $cliFidResg = $stCfResg->fetch(PDO::FETCH_ASSOC) ?: null;
+        $travaResg = crmAvaliarTravaNivelEPontos($regra, $cliFidResg, $clienteId);
+        if (!$travaResg['elegivel']) {
+            return ['success' => false, 'message' => 'Resgate bloqueado: ' . $travaResg['motivo_bloqueio']];
         }
 
         $stP = $pdo->prepare("SELECT * FROM cliente_progresso_regras WHERE cliente_id = ? AND regra_id = ?");

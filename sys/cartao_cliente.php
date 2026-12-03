@@ -73,12 +73,22 @@ if ($cliente_id > 0) {
                                 LEFT JOIN cliente_progresso_regras cpr ON cpr.regra_id = r.id AND cpr.cliente_id = ?
                                 WHERE r.instituicao_id = ? AND r.ativo = 1
                                 ORDER BY r.prioridade ASC, r.id DESC");
+        crmGarantirColunasTravasElegibilidade($pdo);
         $stMod->execute([$cliente_id, $loja_fid_id]);
         $agoraTs = time();
         foreach ($stMod->fetchAll(PDO::FETCH_ASSOC) as $rm) {
             $progRow = ($rm['progresso_atual'] !== null || $rm['ciclos_completados'] !== null) ? $rm : null;
             $statusReentrada = crmAvaliarPoliticaReentradaRegra($rm, $progRow, $agoraTs);
+            $travaCartao = crmAvaliarTravaNivelEPontos($rm, $fid, $cliente_id);
+            if (!$travaCartao['elegivel']) {
+                $statusReentrada['pode_participar'] = false;
+                $statusReentrada['status_codigo'] = 'bloqueado_elegibilidade';
+                $statusReentrada['status_label'] = 'Exclusiva (' . $travaCartao['resumo_trava'] . ')';
+                $statusReentrada['motivo_bloqueio'] = $travaCartao['motivo_bloqueio'];
+                $rm['recompensa_disponivel'] = 0;
+            }
             $rm['_status'] = $statusReentrada;
+            $rm['_trava'] = $travaCartao;
             $regrasCliente[] = $rm;
         }
     }

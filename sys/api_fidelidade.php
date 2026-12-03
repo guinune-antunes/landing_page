@@ -25,6 +25,7 @@ if ($id_loja <= 0) {
 
 require_once __DIR__ . '/includes/unidades.php';
 require_once __DIR__ . '/includes/motor_fidelidade.php';
+crmGarantirColunasTravasElegibilidade($pdo);
 $id_loja_fid = obterInstituicaoFidelidade($pdo, $id_loja);
 $ids_clientes = obterInstituicoesClientes($pdo, $id_loja);
 
@@ -208,6 +209,13 @@ try {
         }
         $prioridade = max(1, intval($params['prioridade'] ?? 10));
 
+        // Trava por Nível VIP (tiers_permitidos) e Pontuação Mínima (pontos_minimos)
+        $tiersRaw = $params['tiers_permitidos'] ?? null;
+        $tiersNorm = crmNormalizarTiersPermitidos($tiersRaw);
+        $tiers_permitidos_json = !empty($tiersNorm) ? json_encode($tiersNorm, JSON_UNESCAPED_UNICODE) : null;
+        $pontos_minimos = (isset($params['pontos_minimos']) && $params['pontos_minimos'] !== '' && intval($params['pontos_minimos']) > 0)
+            ? intval($params['pontos_minimos']) : null;
+
         $cor_hex = $params['cor_hex'] ?? '#1abc9c';
         $cor_secundaria = $params['cor_secundaria'] ?? '#2c3e50';
         $icone = $params['icone'] ?? 'fas fa-paw';
@@ -239,7 +247,7 @@ try {
                 recompensa_valor = ?, recompensa_item_id = ?, recompensa_item_tipo = ?, limite_desconto_recompensa = ?,
                 data_inicio = ?, data_fim = ?, politica_reentrada = ?, limite_ciclos_cliente = ?, limite_usos_global = ?,
                 cooldown_dias = ?, contagem_por_item = ?, acumular_sobra = ?, auto_resgatar_pdv = ?, acumular_com_outras = ?,
-                prioridade = ?, cor_hex = ?, cor_secundaria = ?, icone = ?, texto_cartao = ?, imagem_fundo = ?, ativo = ?
+                prioridade = ?, tiers_permitidos = ?, pontos_minimos = ?, cor_hex = ?, cor_secundaria = ?, icone = ?, texto_cartao = ?, imagem_fundo = ?, ativo = ?
                 WHERE id = ? AND instituicao_id = ?");
             $stmt->execute([
                 $nome_regra, $descricao, $tipo_mecanica, $categoria_alvo, $item_alvo_id, $item_alvo_tipo,
@@ -247,7 +255,7 @@ try {
                 $recompensa_valor, $recompensa_item_id, $recompensa_item_tipo, $limite_desconto,
                 $data_inicio, $data_fim, $politica_reentrada, $limite_ciclos_cliente, $limite_usos_global,
                 $cooldown_dias, $contagem_por_item, $acumular_sobra, $auto_resgatar_pdv, $acumular_com_outras,
-                $prioridade, $cor_hex, $cor_secundaria, $icone, $texto_cartao, $imagem_fundo, $ativo,
+                $prioridade, $tiers_permitidos_json, $pontos_minimos, $cor_hex, $cor_secundaria, $icone, $texto_cartao, $imagem_fundo, $ativo,
                 $regra_id, $id_loja_fid
             ]);
             if (!empty($imagemAtual) && $imagemAtual !== $imagem_fundo) {
@@ -261,15 +269,15 @@ try {
                  recompensa_valor, recompensa_item_id, recompensa_item_tipo, limite_desconto_recompensa,
                  data_inicio, data_fim, politica_reentrada, limite_ciclos_cliente, limite_usos_global,
                  cooldown_dias, contagem_por_item, acumular_sobra, auto_resgatar_pdv, acumular_com_outras,
-                 prioridade, cor_hex, cor_secundaria, icone, texto_cartao, imagem_fundo, ativo)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                 prioridade, tiers_permitidos, pontos_minimos, cor_hex, cor_secundaria, icone, texto_cartao, imagem_fundo, ativo)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([
                 $id_loja_fid, $nome_regra, $descricao, $tipo_mecanica, $categoria_alvo, $item_alvo_id, $item_alvo_tipo,
                 $condicao_tipo, $condicao_valor, $dias_semana_ativos, $recompensa_tipo,
                 $recompensa_valor, $recompensa_item_id, $recompensa_item_tipo, $limite_desconto,
                 $data_inicio, $data_fim, $politica_reentrada, $limite_ciclos_cliente, $limite_usos_global,
                 $cooldown_dias, $contagem_por_item, $acumular_sobra, $auto_resgatar_pdv, $acumular_com_outras,
-                $prioridade, $cor_hex, $cor_secundaria, $icone, $texto_cartao, $imagem_fundo, $ativo
+                $prioridade, $tiers_permitidos_json, $pontos_minimos, $cor_hex, $cor_secundaria, $icone, $texto_cartao, $imagem_fundo, $ativo
             ]);
             $regra_id = $pdo->lastInsertId();
             $msg = 'Nova regra de fidelidade criada com sucesso!';
@@ -522,6 +530,12 @@ try {
             ? (isset($_POST['aplicar_automatico_pdv']) ? 1 : 0)
             : (isset($_POST['aplicar_automatico_pdv']) ? intval($_POST['aplicar_automatico_pdv']) : 1);
 
+        // Trava por Nível VIP (tiers_permitidos) e Pontuação Mínima (pontos_minimos) na Promoção
+        $promoTiersNorm = crmNormalizarTiersPermitidos($_POST['tiers_permitidos'] ?? null);
+        $promo_tiers_json = !empty($promoTiersNorm) ? json_encode($promoTiersNorm, JSON_UNESCAPED_UNICODE) : null;
+        $promo_pontos_minimos = (isset($_POST['pontos_minimos']) && $_POST['pontos_minimos'] !== '' && intval($_POST['pontos_minimos']) > 0)
+            ? intval($_POST['pontos_minimos']) : null;
+
         if (empty($titulo)) {
             echo json_encode(['success' => false, 'message' => 'Informe o título da promoção.']);
             exit;
@@ -565,7 +579,8 @@ try {
                     preco_original = ?, preco_promocional = ?, imagem_url = ?, 
                     data_inicio = ?, data_fim = ?, ativo = ?,
                     politica_reentrada = ?, limite_usos_cliente = ?, cooldown_dias = ?,
-                    limite_usos_global = ?, aplicar_automatico_pdv = ?
+                    limite_usos_global = ?, aplicar_automatico_pdv = ?,
+                    tiers_permitidos = ?, pontos_minimos = ?
                     WHERE id = ? AND instituicao_id = ?";
             $stmt = $pdo->prepare($sql);
             $stmt->execute([
@@ -574,6 +589,7 @@ try {
                 $data_inicio, $data_fim, $ativo,
                 $politica_reentrada, $limite_usos_cliente, $cooldown_dias,
                 $limite_usos_global, $aplicar_automatico_pdv,
+                $promo_tiers_json, $promo_pontos_minimos,
                 $promo_id, $id_loja
             ]);
             $msg = 'Promoção atualizada com sucesso!';
@@ -581,14 +597,16 @@ try {
             $sql = "INSERT INTO promocoes 
                     (instituicao_id, titulo, descricao, produto_id, desconto_percentual, 
                      preco_original, preco_promocional, imagem_url, data_inicio, data_fim, ativo,
-                     politica_reentrada, limite_usos_cliente, cooldown_dias, limite_usos_global, aplicar_automatico_pdv)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                     politica_reentrada, limite_usos_cliente, cooldown_dias, limite_usos_global, aplicar_automatico_pdv,
+                     tiers_permitidos, pontos_minimos)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             $stmt = $pdo->prepare($sql);
             $stmt->execute([
                 $id_loja, $titulo, $descricao, $produto_id, $desconto_percentual,
                 $preco_original, $preco_promocional, $imagem_url,
                 $data_inicio, $data_fim, $ativo,
-                $politica_reentrada, $limite_usos_cliente, $cooldown_dias, $limite_usos_global, $aplicar_automatico_pdv
+                $politica_reentrada, $limite_usos_cliente, $cooldown_dias, $limite_usos_global, $aplicar_automatico_pdv,
+                $promo_tiers_json, $promo_pontos_minimos
             ]);
             $promo_id = $pdo->lastInsertId();
             $msg = 'Promoção salva com política de reentrada e desconto automático no PDV!';
@@ -761,21 +779,33 @@ try {
         $stR->execute([$cliente_id, $id_loja_fid]);
         $regras = $stR->fetchAll(PDO::FETCH_ASSOC);
 
+        $stCfDet = $pdo->prepare("SELECT * FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ? LIMIT 1");
+        $stCfDet->execute([$id_loja_fid, $cliente_id]);
+        $cliFidDet = $stCfDet->fetch(PDO::FETCH_ASSOC) ?: null;
+
         $agoraTs = time();
         $regrasDetalhe = [];
         foreach ($regras as $r) {
             $progRow = ($r['progresso_atual'] !== null || $r['ciclos_completados'] !== null) ? $r : null;
             $status = crmAvaliarPoliticaReentradaRegra($r, $progRow, $agoraTs);
+            $travaDet = crmAvaliarTravaNivelEPontos($r, $cliFidDet, $cliente_id);
+            if (!$travaDet['elegivel']) {
+                $status['status_codigo'] = 'bloqueado_elegibilidade';
+                $status['status_label'] = 'Travada (Nível/Pontos)';
+                $status['motivo_bloqueio'] = $travaDet['motivo_bloqueio'];
+            }
             $regrasDetalhe[] = [
                 'id'                   => (int)$r['id'],
                 'nome_regra'           => $r['nome_regra'],
                 'tipo_mecanica'        => $r['tipo_mecanica'],
                 'politica_reentrada'   => $r['politica_reentrada'] ?? 'reiniciar_apos_resgate',
+                'tiers_permitidos'     => $travaDet['tiers_permitidos'],
+                'pontos_minimos'       => $travaDet['pontos_minimos'],
                 'meta'                 => (int)$r['condicao_valor'],
                 'progresso_atual'      => (int)($r['progresso_atual'] ?? 0),
                 'ciclos_completados'   => (int)($r['ciclos_completados'] ?? 0),
-                'recompensa_disponivel'=> !empty($r['recompensa_disponivel']),
-                'bloqueado_reentrada'  => !empty($r['bloqueado_reentrada']),
+                'recompensa_disponivel'=> !empty($r['recompensa_disponivel']) && $travaDet['elegivel'],
+                'bloqueado_reentrada'  => !empty($r['bloqueado_reentrada']) || !$travaDet['elegivel'],
                 'ultimo_resgate_em'    => $r['ultimo_resgate_em'] ?? null,
                 'status_codigo'        => $status['status_codigo'],
                 'status_label'         => $status['status_label'],

@@ -1,6 +1,8 @@
 <?php
 require 'includes/verifica_login.php';
 require 'conexao.php';
+require_once __DIR__ . '/includes/unidades.php';
+require_once __DIR__ . '/includes/motor_fidelidade.php';
 
 $cargo = $_SESSION['usuario_cargo'] ?? '';
 $id_loja = $_SESSION['instituicao_id'] ?? 0;
@@ -13,9 +15,12 @@ if ($id_loja == 0 && $cargo === 'Admin') {
     }
 }
 
-// 1. Busca Configuração Atual do Programa
+crmGarantirColunasTravasElegibilidade($pdo);
+$id_loja_fid = obterInstituicaoFidelidade($pdo, (int)$id_loja);
+
+// 1. Busca Configuração Atual do Programa (consolidada na matriz/unidade de fidelidade)
 $stCfg = $pdo->prepare("SELECT * FROM fidelidade_config WHERE instituicao_id = ?");
-$stCfg->execute([$id_loja]);
+$stCfg->execute([$id_loja_fid]);
 $cfg = $stCfg->fetch(PDO::FETCH_ASSOC);
 
 if (!$cfg) {
@@ -49,6 +54,13 @@ if (!$cfg) {
 
 $aceleradores = json_decode($cfg['regras_aceleradores'] ?? '{}', true) ?: [];
 $tiers = json_decode($cfg['tiers_config'] ?? '[]', true) ?: [];
+if (empty($tiers)) {
+    $tiers = [
+        ['nome' => 'Bronze', 'meta' => 0, 'beneficio' => 'Nível inicial'],
+        ['nome' => 'Prata', 'meta' => 500, 'beneficio' => 'Benefícios intermediários'],
+        ['nome' => 'Ouro VIP', 'meta' => 1500, 'beneficio' => 'Benefícios VIP'],
+    ];
+}
 
 // 2. Busca Promoções Ativas e Históricas + contagem de usos
 $stPromos = $pdo->prepare("SELECT p.*, prod.nome_produto, prod.codigo_barras,
@@ -749,6 +761,20 @@ include 'includes/_head.php';
                                                 ⚡ Auto no PDV
                                             </span>
                                         <?php endif; ?>
+                                        <?php
+                                            $prTiers = crmNormalizarTiersPermitidos($pr['tiers_permitidos'] ?? null);
+                                            $prPtsMin = max(0, (int)($pr['pontos_minimos'] ?? 0));
+                                        ?>
+                                        <?php if (!empty($prTiers)): ?>
+                                            <span style="background: #f3e8ff; color: #6b21a8; border: 1px solid #d8b4fe; padding: 3px 8px; border-radius: 12px; font-weight: 700;">
+                                                <i class="fas fa-crown"></i> Só <?php echo htmlspecialchars(implode(', ', $prTiers)); ?>
+                                            </span>
+                                        <?php endif; ?>
+                                        <?php if ($prPtsMin > 0): ?>
+                                            <span style="background: #fef9c3; color: #854d0e; border: 1px solid #fde047; padding: 3px 8px; border-radius: 12px; font-weight: 700;">
+                                                <i class="fas fa-star"></i> Mín. <?php echo number_format($prPtsMin, 0, ',', '.'); ?> pts
+                                            </span>
+                                        <?php endif; ?>
                                     </div>
 
                                     <div class="promo-actions">
@@ -1282,6 +1308,47 @@ include 'includes/_head.php';
                             <label style="cursor: pointer;"><input type="checkbox" name="acumular_com_outras" id="regra-acumular-outras" value="1" checked> Permitir acumular com outras regras simultâneas</label>
                         </div>
                     </div>
+
+                    <!-- 5C. TRAVA DE ACESSO POR NÍVEL VIP E PONTUAÇÃO MÍNIMA -->
+                    <div style="background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 12px; padding: 14px; margin-bottom: 14px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
+                            <label style="font-weight: 700; color: #5b21b6; margin: 0; font-size: 0.88rem; display: flex; align-items: center; gap: 6px;">
+                                <i class="fas fa-lock"></i> 5C. Trava de Acesso por Nível VIP &amp; Pontuação
+                            </label>
+                            <span id="regra-trava-resumo-badge" style="font-size: 0.72rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #ede9fe; color: #5b21b6;">
+                                Aberta para todos
+                            </span>
+                        </div>
+
+                        <div style="margin-bottom: 10px;">
+                            <label style="font-size: 0.76rem; font-weight: 700; color: #4c1d95; display: block; margin-bottom: 6px;">
+                                <i class="fas fa-crown"></i> Níveis do cliente permitidos (deixe desmarcado para liberar a todos):
+                            </label>
+                            <div id="box-regra-tiers-permitidos" style="display: flex; flex-wrap: wrap; gap: 8px;">
+                                <?php foreach ($tiers as $tCfg):
+                                    $nomeTier = trim((string)($tCfg['nome'] ?? ''));
+                                    if ($nomeTier === '') continue;
+                                    $metaTier = (float)($tCfg['meta'] ?? 0);
+                                ?>
+                                    <label style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: #ffffff; border: 1.5px solid #c4b5fd; color: #1e293b; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                                        <input type="checkbox" name="tiers_permitidos[]" class="regra-tier-chk" value="<?php echo htmlspecialchars($nomeTier); ?>">
+                                        <span><?php echo htmlspecialchars($nomeTier); ?></span>
+                                        <small style="color: #64748b; font-weight: 600;">(≥ R$ <?php echo number_format($metaTier, 0, ',', '.'); ?>)</small>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="regra-pontos-minimos" style="font-size: 0.76rem; font-weight: 700; color: #4c1d95; display: block; margin-bottom: 4px;">
+                                <i class="fas fa-star" style="color: #d97706;"></i> Pontuação mínima exigida na carteira do cliente (pts):
+                            </label>
+                            <input type="number" min="0" step="1" name="pontos_minimos" id="regra-pontos-minimos" placeholder="Livre (deixe vazio ou 0 para não travar por pontos)" class="form-control" style="width: 100%; padding: 8px 10px; border: 1px solid #c4b5fd; border-radius: 8px; font-size: 0.84rem;">
+                            <small style="color: #6b7280; font-size: 0.72rem; display: block; margin-top: 4px;">
+                                Somente clientes que atenderem aos níveis selecionados <strong>e</strong> possuírem esta pontuação mínima poderão acessar/resgatar a campanha.
+                            </small>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- COLUNA DIREITA: VISUAL DO CARTÃO & PREVIEW EM TEMPO REAL -->
@@ -1362,7 +1429,10 @@ include 'includes/_head.php';
                                         <small style="opacity: 0.85; font-size: 0.7rem; text-transform: uppercase;">Cliente VIP</small>
                                     </div>
                                 </div>
-                                <span style="background: rgba(255,255,255,0.25); font-size: 0.72rem; font-weight: 700; padding: 3px 8px; border-radius: 12px;">Nível VIP</span>
+                                <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
+                                    <span id="modal-preview-tier-badge" style="background: rgba(255,255,255,0.25); font-size: 0.7rem; font-weight: 700; padding: 3px 8px; border-radius: 12px; white-space: nowrap;">Todos os Níveis</span>
+                                    <span id="modal-preview-pts-badge" style="display: none; background: rgba(254,240,138,0.28); color: #fef08a; font-size: 0.68rem; font-weight: 800; padding: 2px 8px; border-radius: 12px; white-space: nowrap;"></span>
+                                </div>
                             </div>
 
                             <div style="background: rgba(0,0,0,0.18); border-radius: 12px; padding: 10px; margin-bottom: 10px; font-size: 0.78rem;">
@@ -1479,6 +1549,35 @@ include 'includes/_head.php';
                 <div style="display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.8rem; color: #1e293b;">
                     <label style="cursor: pointer;"><input type="checkbox" name="aplicar_automatico_pdv" id="promo-auto-pdv" value="1" checked> Aplicar desconto automaticamente no PDV</label>
                     <label style="cursor: pointer;"><input type="checkbox" name="ativo" id="promo-ativo-chk" value="1" checked> Campanha ativa</label>
+                </div>
+            </div>
+
+            <!-- TRAVA DE ACESSO POR NÍVEL VIP E PONTUAÇÃO NA PROMOÇÃO RELÂMPAGO -->
+            <div style="background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 10px; padding: 12px; margin-bottom: 14px;">
+                <label style="font-weight: 700; color: #5b21b6; display: block; margin-bottom: 6px; font-size: 0.85rem;">
+                    <i class="fas fa-lock"></i> Trava de Acesso por Nível VIP &amp; Pontuação Mínima
+                </label>
+                <div style="margin-bottom: 8px;">
+                    <small style="display: block; color: #4c1d95; font-weight: 600; margin-bottom: 5px;">
+                        Níveis permitidos (desmarcado = todos os clientes):
+                    </small>
+                    <div id="box-promo-tiers-permitidos" style="display: flex; flex-wrap: wrap; gap: 7px;">
+                        <?php foreach ($tiers as $tCfgP):
+                            $nomeTierP = trim((string)($tCfgP['nome'] ?? ''));
+                            if ($nomeTierP === '') continue;
+                        ?>
+                            <label style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; background: #ffffff; border: 1.5px solid #c4b5fd; color: #1e293b; font-size: 0.77rem; font-weight: 700; cursor: pointer;">
+                                <input type="checkbox" name="tiers_permitidos[]" class="promo-tier-chk" value="<?php echo htmlspecialchars($nomeTierP); ?>">
+                                <span><?php echo htmlspecialchars($nomeTierP); ?></span>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <div>
+                    <label for="promo-pontos-minimos" style="font-size: 0.75rem; font-weight: 700; color: #4c1d95; display: block; margin-bottom: 4px;">
+                        <i class="fas fa-star" style="color: #d97706;"></i> Pontuação mínima exigida do cliente (pts):
+                    </label>
+                    <input type="number" min="0" step="1" name="pontos_minimos" id="promo-pontos-minimos" placeholder="Livre (0 = sem exigência de pontos)" style="width: 100%; padding: 8px; border: 1px solid #c4b5fd; border-radius: 6px; font-size: 0.82rem;">
                 </div>
             </div>
 
@@ -1737,6 +1836,9 @@ function abrirModalPromo(dados = null) {
     document.getElementById('promo-politica-reentrada').value = 'ilimitada';
     document.getElementById('promo-auto-pdv').checked = true;
     document.getElementById('promo-ativo-chk').checked = true;
+    document.querySelectorAll('.promo-tier-chk').forEach(chk => { chk.checked = false; });
+    const inpPromoPtsMin = document.getElementById('promo-pontos-minimos');
+    if (inpPromoPtsMin) inpPromoPtsMin.value = '';
     if (boxPromoCooldown) boxPromoCooldown.style.display = 'none';
 
     if (dados) {
@@ -1754,6 +1856,20 @@ function abrirModalPromo(dados = null) {
         if (dados.data_inicio) document.getElementById('promo-inicio-input').value = String(dados.data_inicio).replace(' ', 'T').slice(0, 16);
         if (dados.data_fim) document.getElementById('promo-fim-input').value = String(dados.data_fim).replace(' ', 'T').slice(0, 16);
         if (boxPromoCooldown) boxPromoCooldown.style.display = (dados.politica_reentrada === 'cooldown_dias') ? 'block' : 'none';
+
+        let pTiersArr = [];
+        if (Array.isArray(dados.tiers_permitidos)) {
+            pTiersArr = dados.tiers_permitidos;
+        } else if (typeof dados.tiers_permitidos === 'string' && dados.tiers_permitidos.trim() !== '') {
+            try { pTiersArr = JSON.parse(dados.tiers_permitidos) || []; } catch (e) {}
+        }
+        const pTiersLower = pTiersArr.map(x => String(x).toLowerCase());
+        document.querySelectorAll('.promo-tier-chk').forEach(chk => {
+            chk.checked = pTiersLower.includes(String(chk.value).toLowerCase());
+        });
+        if (inpPromoPtsMin) {
+            inpPromoPtsMin.value = (dados.pontos_minimos && parseInt(dados.pontos_minimos) > 0) ? parseInt(dados.pontos_minimos) : '';
+        }
     }
     recalcularPrecoPromo();
     if (modalPromo) {
@@ -2100,6 +2216,9 @@ function abrirModalConstrutor(dados = null) {
     document.getElementById("regra-id-input").value = "0";
     document.getElementById("modal-regra-titulo").innerText = "Nova Regra de Fidelidade & Desconto";
     document.querySelectorAll('#box-dias-semana input[type="checkbox"]').forEach(chk => { chk.checked = false; });
+    document.querySelectorAll('.regra-tier-chk').forEach(chk => { chk.checked = false; });
+    const inpRegraPtsMin = document.getElementById("regra-pontos-minimos");
+    if (inpRegraPtsMin) inpRegraPtsMin.value = "";
 
     const inpFileImg = document.getElementById("regra-imagem-fundo");
     const inpRemImg = document.getElementById("regra-remover-imagem-fundo");
@@ -2180,6 +2299,21 @@ function abrirModalConstrutor(dados = null) {
         document.getElementById("regra-acumular-outras").checked = (dados.acumular_com_outras === undefined || parseInt(dados.acumular_com_outras) === 1);
         document.getElementById("regra-data-inicio").value = dados.data_inicio ? String(dados.data_inicio).replace(' ', 'T').slice(0, 16) : "";
         document.getElementById("regra-data-fim").value = dados.data_fim ? String(dados.data_fim).replace(' ', 'T').slice(0, 16) : "";
+
+        // Restaura trava por Nível VIP (tiers_permitidos) e Pontuação Mínima (pontos_minimos)
+        let tiersRegraArr = [];
+        if (Array.isArray(dados.tiers_permitidos)) {
+            tiersRegraArr = dados.tiers_permitidos;
+        } else if (typeof dados.tiers_permitidos === 'string' && dados.tiers_permitidos.trim() !== '') {
+            try { tiersRegraArr = JSON.parse(dados.tiers_permitidos) || []; } catch (e) {}
+        }
+        const tiersRegraLower = tiersRegraArr.map(x => String(x).toLowerCase());
+        document.querySelectorAll('.regra-tier-chk').forEach(chk => {
+            chk.checked = tiersRegraLower.includes(String(chk.value).toLowerCase());
+        });
+        if (inpRegraPtsMin) {
+            inpRegraPtsMin.value = (dados.pontos_minimos && parseInt(dados.pontos_minimos) > 0) ? parseInt(dados.pontos_minimos) : "";
+        }
     }
 
     const imgInicial = (dados && dados.imagem_fundo) ? dados.imagem_fundo : "";
@@ -2269,7 +2403,33 @@ function atualizarLivePreviewModal() {
     else if (recTipo === "desconto_fixo") benefTxt = `R$ ${recVal} de Desconto`;
     else if (recTipo === "item_gratis") benefTxt = `Item / Banho Grátis`;
     else if (recTipo === "cashback") benefTxt = `${recVal}% de Cashback`;
+    else if (recTipo === "multiplicador_pontos") benefTxt = `${recVal}x Pontos`;
     document.getElementById("modal-preview-benefit").innerText = benefTxt;
+
+    // Atualiza prévia ao vivo da trava por Nível VIP e Pontuação Mínima
+    const tiersSel = Array.from(document.querySelectorAll('.regra-tier-chk:checked')).map(c => c.value);
+    const ptsMinVal = parseInt((document.getElementById("regra-pontos-minimos") || {}).value || "0", 10) || 0;
+    const badgeTierPrev = document.getElementById("modal-preview-tier-badge");
+    const badgePtsPrev = document.getElementById("modal-preview-pts-badge");
+    const badgeResumoTrava = document.getElementById("regra-trava-resumo-badge");
+
+    if (badgeTierPrev) {
+        badgeTierPrev.innerText = tiersSel.length > 0 ? `🔒 ${tiersSel.join(' · ')}` : "Todos os Níveis";
+    }
+    if (badgePtsPrev) {
+        if (ptsMinVal > 0) {
+            badgePtsPrev.style.display = "inline-block";
+            badgePtsPrev.innerText = `⭐ Mín. ${ptsMinVal.toLocaleString('pt-BR')} pts`;
+        } else {
+            badgePtsPrev.style.display = "none";
+        }
+    }
+    if (badgeResumoTrava) {
+        const parts = [];
+        if (tiersSel.length > 0) parts.push(`Só ${tiersSel.join(', ')}`);
+        if (ptsMinVal > 0) parts.push(`≥ ${ptsMinVal.toLocaleString('pt-BR')} pts`);
+        badgeResumoTrava.innerText = parts.length > 0 ? `🔒 Travada: ${parts.join(' + ')}` : "🔓 Aberta para todos";
+    }
 
     // Slots
     const slotsEl = document.getElementById("modal-preview-slots");
@@ -2285,12 +2445,15 @@ function atualizarLivePreviewModal() {
     }
 }
 
-["regra-cor-primaria", "regra-cor-secundaria", "regra-icone-select", "regra-texto-cartao", "regra-nome-input", "regra-condicao-valor", "regra-recompensa-valor", "regra-recompensa-tipo"].forEach(id => {
+["regra-cor-primaria", "regra-cor-secundaria", "regra-icone-select", "regra-texto-cartao", "regra-nome-input", "regra-condicao-valor", "regra-recompensa-valor", "regra-recompensa-tipo", "regra-pontos-minimos"].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
         el.addEventListener("input", atualizarLivePreviewModal);
         el.addEventListener("change", atualizarLivePreviewModal);
     }
+});
+document.querySelectorAll(".regra-tier-chk").forEach(chk => {
+    chk.addEventListener("change", atualizarLivePreviewModal);
 });
 
 const inputRegraImagemFundo = document.getElementById("regra-imagem-fundo");
@@ -2471,6 +2634,19 @@ function carregarRegrasModulares() {
             const polBadge = polMap[r.politica_reentrada || "reiniciar_apos_resgate"] || r.politica_reentrada;
             const exclusivBadge = parseInt(r.acumular_com_outras ?? 1) === 1 ? "Acumulável" : "Exclusiva";
 
+            let rTiersArr = [];
+            if (Array.isArray(r.tiers_permitidos)) rTiersArr = r.tiers_permitidos;
+            else if (typeof r.tiers_permitidos === 'string' && r.tiers_permitidos.trim() !== '') {
+                try { rTiersArr = JSON.parse(r.tiers_permitidos) || []; } catch (e) {}
+            }
+            const rPtsMin = parseInt(r.pontos_minimos || 0, 10) || 0;
+            const badgeTravaTier = rTiersArr.length > 0
+                ? `<span style="background:#f3e8ff; color:#6b21a8; border:1px solid #d8b4fe; padding:3px 8px; border-radius:12px; font-weight:700;"><i class="fas fa-crown"></i> Só ${crmEscapeHtml(rTiersArr.join(', '))}</span>`
+                : '';
+            const badgeTravaPts = rPtsMin > 0
+                ? `<span style="background:#fef9c3; color:#854d0e; border:1px solid #fde047; padding:3px 8px; border-radius:12px; font-weight:700;"><i class="fas fa-star"></i> Mín. ${rPtsMin.toLocaleString('pt-BR')} pts</span>`
+                : '';
+
             html += `
                 <div class="widget-card" style="background: #ffffff; border-radius: 16px; border: 1px solid ${ativa ? "#cbd5e1" : "#e2e8f0"}; opacity: ${ativa ? "1" : "0.75"}; box-shadow: 0 4px 16px rgba(0,0,0,0.04); display: flex; flex-direction: column;">
                     
@@ -2506,6 +2682,8 @@ function carregarRegrasModulares() {
                             ${exclusivBadge}
                         </span>
                         ${r.limite_ciclos_cliente ? `<span style="background:#eff6ff; color:#1d4ed8; padding:3px 8px; border-radius:12px; font-weight:600;">Máx ${r.limite_ciclos_cliente} ciclo(s)/cli</span>` : ''}
+                        ${badgeTravaTier}
+                        ${badgeTravaPts}
                     </div>
 
                     <!-- Dados e KPIs -->
