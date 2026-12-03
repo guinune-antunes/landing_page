@@ -78,6 +78,7 @@ $labelsTipoTransacao = [
     'bonus_acelerador' => ['Cashback / Bônus', '#0f766e', '#ccfbf1'],
     'resgate_cashback' => ['Uso de Saldo Cashback', '#7c3aed', '#ede9fe'],
     'acumulo_pontos' => ['Acúmulo de Pontos', '#d97706', '#fef3c7'],
+    'penalidade_contato' => ['Desconto (Sem Resposta CRM)', '#dc2626', '#fee2e2'],
     'reinicio_ciclo' => ['Reinício de Ciclo', '#0369a1', '#e0f2fe'],
     'expirado' => ['Expirado', '#dc2626', '#fee2e2'],
 ];

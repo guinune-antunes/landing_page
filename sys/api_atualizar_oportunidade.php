@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'conexao.php';
+require_once __DIR__ . '/includes/unidades.php';
 header('Content-Type: application/json; charset=utf-8');
 
 // Segurança: Usuário autenticado
@@ -11,6 +12,10 @@ if (empty($_SESSION['usuario_id'])) {
 }
 
 $id_loja = (int)($_SESSION['instituicao_id'] ?? 0);
+$ids_permitidas = obterInstituicoesClientes($pdo, $id_loja);
+if (empty($ids_permitidas) && $id_loja > 0) {
+    $ids_permitidas = [$id_loja];
+}
 $raw = file_get_contents('php://input');
 $data = json_decode($raw, true);
 
@@ -25,19 +30,23 @@ if (!$idOp || !in_array($status, $statusPermitidos, true)) {
 }
 
 try {
-    // Atualiza a oportunidade pertencente à loja ativa do usuário
-    $sql = "UPDATE oportunidades_venda SET status = ? WHERE id = ? AND instituicao_id = ?";
+    $inLojas = implode(',', array_map('intval', $ids_permitidas));
+    $sql = "UPDATE oportunidades_venda SET status = ? WHERE id = ? AND instituicao_id IN ({$inLojas})";
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([$status, $idOp, $id_loja]);
+    $stmt->execute([$status, $idOp]);
 
     if ($stmt->rowCount() > 0) {
         echo json_encode(['success' => true, 'message' => 'Oportunidade atualizada com sucesso!']);
     } else {
-        // Tenta sem restringir à loja se for admin/gerente com acesso
-        $sqlAdmin = "UPDATE oportunidades_venda SET status = ? WHERE id = ?";
-        $stmtAdmin = $pdo->prepare($sqlAdmin);
-        $stmtAdmin->execute([$status, $idOp]);
-        echo json_encode(['success' => true, 'message' => 'Oportunidade atualizada com sucesso!']);
+        // Verifica se o registro já tinha o mesmo status dentro das unidades permitidas
+        $stCheck = $pdo->prepare("SELECT id FROM oportunidades_venda WHERE id = ? AND instituicao_id IN ({$inLojas}) LIMIT 1");
+        $stCheck->execute([$idOp]);
+        if ($stCheck->fetchColumn()) {
+            echo json_encode(['success' => true, 'message' => 'Oportunidade já estava com este status.']);
+        } else {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Oportunidade não encontrada na sua unidade/rede.']);
+        }
     }
 } catch (PDOException $e) {
     http_response_code(500);

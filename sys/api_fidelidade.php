@@ -891,6 +891,32 @@ try {
         exit;
     }
 
+    if ($acao === 'registrar_nao_respondeu_crm') {
+        $params = !empty($inputData) ? $inputData : $_POST;
+        $cliId = (int)($params['cliente_id'] ?? 0);
+        $opId = !empty($params['oportunidade_id']) ? (int)$params['oportunidade_id'] : null;
+        $obsExtra = trim((string)($params['observacao'] ?? ''));
+        $encerrarOp = !empty($params['encerrar_oportunidade']);
+
+        if ($cliId <= 0) {
+            echo json_encode(['success' => false, 'message' => 'Cliente não informado para registrar sem resposta.']);
+            exit;
+        }
+        $operador = $_SESSION['usuario_nome'] ?? 'Operador';
+        $resDesc = crmDescontarPontosNaoRespondeu(
+            $pdo,
+            (int)$id_loja_fid,
+            $cliId,
+            $operador,
+            $opId,
+            $obsExtra,
+            $encerrarOp,
+            $ids_clientes
+        );
+        echo json_encode($resDesc);
+        exit;
+    }
+
     echo json_encode(['success' => false, 'message' => 'Ação não reconhecida.']);
 
 } catch (Exception $e) {

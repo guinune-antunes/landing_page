@@ -1434,13 +1434,14 @@ if (!function_exists('crmObterConfigPontuacaoAtividades')) {
         unset($item);
 
         return [
-            'ativo'                     => !isset($jsonAcel['pontuacao_atividades_ativa']) || (bool)$jsonAcel['pontuacao_atividades_ativa'],
-            'reais_por_ponto'           => $reaisPorPonto,
-            'pts_compra_concluida'      => isset($jsonAcel['pts_compra_concluida']) ? max(0, (int)$jsonAcel['pts_compra_concluida']) : 15,
-            'pts_primeira_compra'       => isset($jsonAcel['pts_primeira_compra']) ? max(0, (int)$jsonAcel['pts_primeira_compra']) : 50,
-            'pts_agendamento_concluido' => isset($jsonAcel['pts_agendamento_concluido']) ? max(0, (int)$jsonAcel['pts_agendamento_concluido']) : 30,
-            'pts_reposicao_racao'       => isset($jsonAcel['pts_reposicao_racao']) ? max(0, (int)$jsonAcel['pts_reposicao_racao']) : 40,
-            'atividades_operador'       => $padraoAtividades,
+            'ativo'                      => !isset($jsonAcel['pontuacao_atividades_ativa']) || (bool)$jsonAcel['pontuacao_atividades_ativa'],
+            'reais_por_ponto'            => $reaisPorPonto,
+            'pts_compra_concluida'       => isset($jsonAcel['pts_compra_concluida']) ? max(0, (int)$jsonAcel['pts_compra_concluida']) : 15,
+            'pts_primeira_compra'        => isset($jsonAcel['pts_primeira_compra']) ? max(0, (int)$jsonAcel['pts_primeira_compra']) : 50,
+            'pts_agendamento_concluido'  => isset($jsonAcel['pts_agendamento_concluido']) ? max(0, (int)$jsonAcel['pts_agendamento_concluido']) : 30,
+            'pts_reposicao_racao'        => isset($jsonAcel['pts_reposicao_racao']) ? max(0, (int)$jsonAcel['pts_reposicao_racao']) : 40,
+            'pts_desconto_nao_respondeu' => isset($jsonAcel['pts_desconto_nao_respondeu']) ? max(0, (int)$jsonAcel['pts_desconto_nao_respondeu']) : 15,
+            'atividades_operador'        => $padraoAtividades,
         ];
     }
 
@@ -1465,6 +1466,7 @@ if (!function_exists('crmObterConfigPontuacaoAtividades')) {
         $jsonAcel['pts_primeira_compra']        = isset($input['pts_primeira_compra']) ? max(0, (int)$input['pts_primeira_compra']) : $atual['pts_primeira_compra'];
         $jsonAcel['pts_agendamento_concluido']  = isset($input['pts_agendamento_concluido']) ? max(0, (int)$input['pts_agendamento_concluido']) : $atual['pts_agendamento_concluido'];
         $jsonAcel['pts_reposicao_racao']        = isset($input['pts_reposicao_racao']) ? max(0, (int)$input['pts_reposicao_racao']) : $atual['pts_reposicao_racao'];
+        $jsonAcel['pts_desconto_nao_respondeu'] = isset($input['pts_desconto_nao_respondeu']) ? max(0, (int)$input['pts_desconto_nao_respondeu']) : $atual['pts_desconto_nao_respondeu'];
 
         $ativOut = $atual['atividades_operador'];
         if (!empty($input['atividades_operador']) && is_array($input['atividades_operador'])) {
@@ -1602,5 +1604,139 @@ if (!function_exists('crmObterConfigPontuacaoAtividades')) {
             $totalPts = max(10, $ptsVal + $ptsCompra + $bonusExtra);
             $stUp->execute([$totalPts, (int)$vd['id']]);
         }
+    }
+
+    /**
+     * Garante idempotentemente as colunas de rastreio de "Sem Resposta" em oportunidades_venda
+     * e o tipo 'penalidade_contato' no ENUM fidelidade_transacoes.tipo.
+     */
+    function crmGarantirColunasContatoOportunidade(PDO $pdo): void {
+        static $verificado = false;
+        if ($verificado) {
+            return;
+        }
+        $verificado = true;
+        try {
+            $cols = $pdo->query("SHOW COLUMNS FROM oportunidades_venda")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('tentativas_sem_resposta', $cols, true)) {
+                $pdo->exec("ALTER TABLE oportunidades_venda ADD COLUMN tentativas_sem_resposta INT NOT NULL DEFAULT 0 AFTER status");
+            }
+            if (!in_array('ultimo_contato_sem_resposta', $cols, true)) {
+                $pdo->exec("ALTER TABLE oportunidades_venda ADD COLUMN ultimo_contato_sem_resposta DATETIME NULL DEFAULT NULL AFTER tentativas_sem_resposta");
+            }
+            if (!in_array('observacao_contato', $cols, true)) {
+                $pdo->exec("ALTER TABLE oportunidades_venda ADD COLUMN observacao_contato VARCHAR(255) NULL DEFAULT NULL AFTER ultimo_contato_sem_resposta");
+            }
+        } catch (Throwable $e) {}
+
+        try {
+            $colTipo = $pdo->query("SHOW COLUMNS FROM fidelidade_transacoes LIKE 'tipo'")->fetch(PDO::FETCH_ASSOC);
+            $tipoDef = (string)($colTipo['Type'] ?? '');
+            if ($tipoDef !== '' && stripos($tipoDef, 'penalidade_contato') === false) {
+                $pdo->exec("ALTER TABLE fidelidade_transacoes MODIFY COLUMN tipo ENUM('acumulo_selo','acumulo_pontos','resgate_recompensa','resgate_cashback','bonus_acelerador','expirado','desconto_direto','promocao_relampago','reinicio_ciclo','penalidade_contato') NOT NULL");
+            }
+        } catch (Throwable $e) {}
+    }
+
+    /**
+     * Registra que o cliente não respondeu a um contato do CRM de reposição e desconta a pontuação
+     * definida pelo Gestor da Unidade (nunca permitindo saldo negativo).
+     */
+    function crmDescontarPontosNaoRespondeu(
+        PDO $pdo,
+        int $idLojaFid,
+        int $clienteId,
+        string $operador,
+        ?int $oportunidadeId = null,
+        string $obsExtra = '',
+        bool $encerrarOportunidade = false,
+        array $idsLojasPermitidas = []
+    ): array {
+        crmGarantirColunasContatoOportunidade($pdo);
+
+        if ($clienteId <= 0) {
+            return ['success' => false, 'message' => 'Cliente inválido para registro de contato.'];
+        }
+
+        $cfgAtiv = crmObterConfigPontuacaoAtividades($pdo, $idLojaFid);
+        $ptsDescontoCfg = max(0, (int)($cfgAtiv['pts_desconto_nao_respondeu'] ?? 15));
+        $agoraSql = date('Y-m-d H:i:s');
+
+        $stCf = $pdo->prepare("SELECT id, pontos_acumulados, tier_atual FROM cliente_fidelidade WHERE instituicao_id = ? AND cliente_id = ? LIMIT 1");
+        $stCf->execute([$idLojaFid, $clienteId]);
+        $cf = $stCf->fetch(PDO::FETCH_ASSOC);
+
+        $pontosAntes = $cf ? (int)$cf['pontos_acumulados'] : 0;
+        $pontosDescontados = min($pontosAntes, $ptsDescontoCfg);
+        $novosPontos = max(0, $pontosAntes - $ptsDescontoCfg);
+
+        if ($cf) {
+            $pdo->prepare("UPDATE cliente_fidelidade SET pontos_acumulados = ?, ultimo_acesso = ? WHERE id = ?")
+                ->execute([$novosPontos, $agoraSql, $cf['id']]);
+        } else {
+            $pdo->prepare("INSERT INTO cliente_fidelidade (instituicao_id, cliente_id, selos_atuais, ciclos_completados, pontos_acumulados, saldo_cashback, tier_atual, total_gasto_historico, ultimo_acesso)
+                           VALUES (?, ?, 0, 0, 0, 0.00, 'Bronze', 0.00, ?)")
+                ->execute([$idLojaFid, $clienteId, $agoraSql]);
+        }
+
+        $tentativasDepois = 0;
+        $novoStatusOp = null;
+        if ($oportunidadeId && $oportunidadeId > 0) {
+            $whereLoja = '';
+            $paramsOp = [$agoraSql, mb_substr(trim($obsExtra), 0, 250, 'UTF-8') ?: 'Cliente não respondeu ao contato CRM', $oportunidadeId, $clienteId];
+            if (!empty($idsLojasPermitidas)) {
+                $inL = implode(',', array_map('intval', $idsLojasPermitidas));
+                $whereLoja = " AND instituicao_id IN ({$inL})";
+            }
+            $sqlUpOp = "UPDATE oportunidades_venda
+                        SET tentativas_sem_resposta = COALESCE(tentativas_sem_resposta, 0) + 1,
+                            ultimo_contato_sem_resposta = ?,
+                            observacao_contato = ?"
+                     . ($encerrarOportunidade ? ", status = 'Cancelado'" : "")
+                     . " WHERE id = ? AND cliente_id = ?{$whereLoja}";
+            $pdo->prepare($sqlUpOp)->execute($paramsOp);
+
+            $stReadOp = $pdo->prepare("SELECT tentativas_sem_resposta, status FROM oportunidades_venda WHERE id = ? LIMIT 1");
+            $stReadOp->execute([$oportunidadeId]);
+            $opRow = $stReadOp->fetch(PDO::FETCH_ASSOC);
+            if ($opRow) {
+                $tentativasDepois = (int)$opRow['tentativas_sem_resposta'];
+                $novoStatusOp = (string)$opRow['status'];
+            }
+        }
+
+        $desc = "Não respondeu ao contato CRM"
+            . ($oportunidadeId ? " (Oportunidade #{$oportunidadeId})" : '')
+            . ": -" . $pontosDescontados . " pts (regra do Gestor: -{$ptsDescontoCfg} pts)"
+            . ($obsExtra !== '' ? " — {$obsExtra}" : '');
+
+        $tipoTx = 'penalidade_contato';
+        try {
+            $pdo->prepare("INSERT INTO fidelidade_transacoes (instituicao_id, cliente_id, tipo, quantidade, valor_recompensa, descricao, usuario_operador, data_transacao)
+                           VALUES (?, ?, ?, ?, 0, ?, ?, ?)")
+                ->execute([$idLojaFid, $clienteId, $tipoTx, -$pontosDescontados, $desc, $operador, $agoraSql]);
+        } catch (Throwable $eTx) {
+            $pdo->prepare("INSERT INTO fidelidade_transacoes (instituicao_id, cliente_id, tipo, quantidade, valor_recompensa, descricao, usuario_operador, data_transacao)
+                           VALUES (?, ?, 'expirado', ?, 0, ?, ?, ?)")
+                ->execute([$idLojaFid, $clienteId, -$pontosDescontados, $desc, $operador, $agoraSql]);
+        }
+
+        $msgPts = ($pontosDescontados > 0)
+            ? "-{$pontosDescontados} ponto(s) descontado(s) (saldo: {$pontosAntes} → {$novosPontos} pts)."
+            : ($ptsDescontoCfg === 0
+                ? "Contato sem resposta registrado (desconto configurado como 0 pts pelo Gestor)."
+                : "Contato sem resposta registrado (cliente já possuía 0 pts disponíveis).");
+
+        return [
+            'success'                 => true,
+            'pontos_antes'            => $pontosAntes,
+            'pontos_descontados'      => $pontosDescontados,
+            'pontos_regra_gestor'     => $ptsDescontoCfg,
+            'pontos_acumulados'       => $novosPontos,
+            'tentativas_sem_resposta' => $tentativasDepois,
+            'status_oportunidade'     => $novoStatusOp,
+            'ultimo_contato_fmt'      => date('d/m/Y H:i', strtotime($agoraSql)),
+            'message'                 => "Sem resposta registrada! {$msgPts}",
+        ];
     }
 }

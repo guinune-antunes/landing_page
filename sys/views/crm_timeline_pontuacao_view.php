@@ -732,6 +732,12 @@ html.dark-theme .crm-tl-col.is-odd .crm-tl-medallion {
                     <label style="font-size:0.76rem; font-weight:700; display:block; margin-bottom:4px;">Comparecimento Agendamento (pts)</label>
                     <input type="number" min="0" id="cfg-pts-agendamento" value="<?php echo (int)$cfgPontuacaoTl['pts_agendamento_concluido']; ?>" class="form-control" required>
                 </div>
+                <div style="grid-column: 1 / -1;">
+                    <label style="font-size:0.76rem; font-weight:700; display:block; margin-bottom:4px; color:#dc2626;">
+                        <i class="fas fa-user-times"></i> Desconto por Não Responder Contato CRM (pts descontados)
+                    </label>
+                    <input type="number" min="0" max="5000" id="cfg-pts-desconto-nao-respondeu" value="<?php echo (int)($cfgPontuacaoTl['pts_desconto_nao_respondeu'] ?? 15); ?>" class="form-control" required>
+                </div>
             </div>
 
             <h4 style="font-size:0.84rem; font-weight:800; color:#0d9488; margin:0 0 8px 0; text-transform:uppercase;">
@@ -1018,6 +1024,7 @@ function salvarConfigPontuacaoGestor(ev) {
             pts_compra_concluida: Number(document.getElementById('cfg-pts-compra-concluida').value || 15),
             pts_primeira_compra: Number(document.getElementById('cfg-pts-primeira-compra').value || 50),
             pts_agendamento_concluido: Number(document.getElementById('cfg-pts-agendamento').value || 30),
+            pts_desconto_nao_respondeu: Number((document.getElementById('cfg-pts-desconto-nao-respondeu') || {}).value ?? 15),
             atividades_operador: atividades
         })
     })
